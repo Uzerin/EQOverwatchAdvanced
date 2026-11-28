@@ -56,6 +56,11 @@ const KILL_BACKING_SECONDS = 120; // a drop counts only when the same upload has
 const BUNCH_SECONDS = 5; // lines of the same kill or drop closer than this are one event, counted once across players
 const ID = /^[A-Za-z0-9_-]{16,40}$/;
 const SERVER = /^[a-z0-9_-]{2,32}$/;
+// The EverQuest live and TLP servers by their log names (eqlog_<Character>_<server>.txt). Only these share drops: Test, Beta and
+// other games' servers (such as EverQuest Legends) are refused, so their loot never joins the pooled tables.
+const DROP_SERVERS = new Set(["agnarr", "antonius", "aradune", "bertox", "bristle", "cazic", "drinal", "erollisi", "fangbreaker",
+  "firiona", "frostreaver", "lethar", "luclin", "mischief", "oakwynd", "povar", "rathe", "teek", "tormax", "tunare", "vaniki", "vox",
+  "xegony", "yelinak", "zek"]);
 const KEY = /^[A-Za-z0-9_-]{32,64}$/;
 const VERSION = /^[0-9A-Za-z.+-]{1,24}$/;
 const FORMAT = "EQOverwatchDrops";
@@ -116,7 +121,7 @@ async function route(request, env) {
   // The servers that have a merged Drop Table (names and sizes only), so the app can pool servers with the same loot rules.
   if (parts[1] === "merged" && parts.length === 2 && method === "GET") {
     const rows = await env.DB.prepare("SELECT server, players, kills FROM merged WHERE size > 0 ORDER BY server").all();
-    return json({ servers: (rows.results || []).map(r => ({ s: r.server, p: r.players, k: r.kills })) });
+    return json({ servers: (rows.results || []).filter(r => DROP_SERVERS.has(r.server)).map(r => ({ s: r.server, p: r.players, k: r.kills })) });
   }
 
   if (parts[1] === "merged" && parts.length === 3 && method === "GET") {
@@ -124,8 +129,8 @@ async function route(request, env) {
   }
 
   if (parts[1] === "items" && parts.length === 2 && method === "GET") {
-    const { results } = await env.DB.prepare("SELECT server FROM merged WHERE server NOT LIKE 'test%' ORDER BY server").all();
-    return json({ servers: (results || []).map(r => r.server) }, 200, { "Cache-Control": "public, max-age=3600" });
+    const { results } = await env.DB.prepare("SELECT server FROM merged ORDER BY server").all();
+    return json({ servers: (results || []).map(r => r.server).filter(s => DROP_SERVERS.has(s)) }, 200, { "Cache-Control": "public, max-age=3600" });
   }
 
   if (parts[1] === "items" && parts.length === 3 && method === "GET") {
@@ -154,6 +159,10 @@ async function route(request, env) {
     const id = parts[3];
     if (!SERVER.test(server) || !ID.test(id)) {
       return json({ error: "Bad server or id." }, 400);
+    }
+
+    if (method === "PUT" && !DROP_SERVERS.has(server)) {
+      return json({ error: "Only EverQuest live and TLP servers share drops." }, 403);
     }
 
     if (method === "PUT") return upload(request, env, server, id);
@@ -258,7 +267,7 @@ async function route(request, env) {
   return json({ error: "Not found." }, 404);
 }
 
-// ───────────────────────── Discord webhooks ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Discord webhooks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /** The install behind a request's X-Install-Key, created when new. Returns { error } (a Response) or { ok: true }. */
 async function installFor(request, env, id) {
@@ -347,7 +356,7 @@ function itemsText(items) {
       return name ? name + count : "";
     })
     .filter(Boolean)
-    .join(" · ");
+    .join(" Â· ");
 }
 
 function duration(seconds) {
@@ -363,7 +372,7 @@ function hookMessage(p) {
   switch (p.type) {
     case "kill": {
       const zone = plain(p.zone);
-      return { content: `**${mob}** killed${zone ? ` in ${zone}` : ""} · ${duration(p.seconds)} · ${n(p.damage)} damage · group DPS ${n(p.dps)}`, here: false, subject: mob };
+      return { content: `**${mob}** killed${zone ? ` in ${zone}` : ""} Â· ${duration(p.seconds)} Â· ${n(p.damage)} damage Â· group DPS ${n(p.dps)}`, here: false, subject: mob };
     }
     case "loot": {
       const poster = plain(p.poster, 20);
@@ -472,7 +481,7 @@ async function hookPost(request, env, key) {
   return json({ ok: true });
 }
 
-// ───────────────────────── merged file ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ merged file â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async function downloadMerged(env, server, have) {
   if (!SERVER.test(server)) {
@@ -503,7 +512,7 @@ async function downloadMerged(env, server, have) {
   return new Response(body, { headers: { "Content-Type": "application/gzip", ...headers } });
 }
 
-// ───────────────────────── uploads ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ uploads â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async function upload(request, env, server, id) {
   const key = request.headers.get("X-Install-Key") || "";
@@ -743,7 +752,7 @@ async function takeDown(env, server, id) {
   await clearMobsCache(env);
 }
 
-// ───────────────────────── shared leveling ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ shared leveling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /** Adds an install's leveling stretches (once a day per server). The same stretch sent again is not added twice. */
 async function levelingUpload(request, env, server, id) {
@@ -879,7 +888,7 @@ function count(v) {
   return Number.isInteger(v) && v >= 0 && v < 1e12 ? v : 0;
 }
 
-// ───────────────────────── shared mob stats ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ shared mob stats â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const MOBS_FORMAT = "EQOverwatchMobs";
 const MOBS_CACHE_SECONDS = 6 * 3600;
@@ -1212,7 +1221,7 @@ function estimateRegen(kills) {
   return { regen, hp: Math.round(hp), kills: kept.length };
 }
 
-// ───────────────────────── Server First ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Server First â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const FIRSTS_FORMAT = "EQOverwatchFirsts";
 const MAX_FIRSTS_PER_DAY = 200;
@@ -1375,7 +1384,7 @@ function deciles(values) {
   return out;
 }
 
-// ───────────────────────── the daily merge ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ the daily merge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /** One run of the merge: folds in old-style files, recounts what changed, and writes the merged files that are through. */
 async function merge(env, deadline) {
@@ -1396,28 +1405,43 @@ async function merge(env, deadline) {
     await env.FILES.delete(k.name);
   }
 
-  // Recount each mob and item that changed.
+  // Recount each mob and item that changed, a batch of keys at a time: one read of the batch's events, one batched write.
   while (timeLeft()) {
-    const { results: keys } = await env.DB.prepare("SELECT server, kind, zone, mob, item FROM dirty LIMIT 50").all();
+    const { results: keys } = await env.DB.prepare(
+      "SELECT server, kind, zone, mob, item FROM dirty ORDER BY server, kind, zone, mob, item LIMIT ?").bind(RECOUNT_BATCH).all();
     if (keys.length === 0) break;
-    for (const g of keys) {
-      if (!timeLeft()) return;
-      const { results: rows } = await env.DB.prepare(
-        "SELECT contributor, t FROM events WHERE server = ? AND kind = ? AND zone = ? AND mob = ? AND item = ? ORDER BY t")
-        .bind(g.server, g.kind, g.zone, g.mob, g.item).all();
-      const { count, lastSeen } = countOnce(rows);
-      await env.DB.batch([
-        count > 0
-          ? env.DB.prepare(
-            "INSERT INTO totals (server, kind, zone, mob, item, count, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-            "ON CONFLICT(server, kind, zone, mob, item) DO UPDATE SET count = excluded.count, last_seen = excluded.last_seen")
-            .bind(g.server, g.kind, g.zone, g.mob, g.item, count, lastSeen)
-          : env.DB.prepare("DELETE FROM totals WHERE server = ? AND kind = ? AND zone = ? AND mob = ? AND item = ?")
-            .bind(g.server, g.kind, g.zone, g.mob, g.item),
-        env.DB.prepare("DELETE FROM dirty WHERE server = ? AND kind = ? AND zone = ? AND mob = ? AND item = ?")
-          .bind(g.server, g.kind, g.zone, g.mob, g.item),
-      ]);
+    const first = keys[0];
+    const last = keys[keys.length - 1];
+
+    // Every event of the dirty keys from the first to the last of the batch (a key made dirty meanwhile is read but left dirty).
+    const { results: rows } = await env.DB.prepare(
+      "SELECT e.server, e.kind, e.zone, e.mob, e.item, e.contributor, e.t FROM dirty d " +
+      "JOIN events e ON e.server = d.server AND e.kind = d.kind AND e.zone = d.zone AND e.mob = d.mob AND e.item = d.item " +
+      "WHERE (d.server, d.kind, d.zone, d.mob, d.item) >= (?, ?, ?, ?, ?) AND (d.server, d.kind, d.zone, d.mob, d.item) <= (?, ?, ?, ?, ?) " +
+      "ORDER BY e.server, e.kind, e.zone, e.mob, e.item, e.t")
+      .bind(first.server, first.kind, first.zone, first.mob, first.item, last.server, last.kind, last.zone, last.mob, last.item).all();
+    const byKey = new Map();
+    for (const r of rows) {
+      const k = recountKey(r);
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(r);
     }
+
+    const writes = [];
+    for (const g of keys) {
+      const { count, lastSeen } = countOnce(byKey.get(recountKey(g)) || []);
+      writes.push(count > 0
+        ? env.DB.prepare(
+          "INSERT INTO totals (server, kind, zone, mob, item, count, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT(server, kind, zone, mob, item) DO UPDATE SET count = excluded.count, last_seen = excluded.last_seen")
+          .bind(g.server, g.kind, g.zone, g.mob, g.item, count, lastSeen)
+        : env.DB.prepare("DELETE FROM totals WHERE server = ? AND kind = ? AND zone = ? AND mob = ? AND item = ?")
+          .bind(g.server, g.kind, g.zone, g.mob, g.item));
+      writes.push(env.DB.prepare("DELETE FROM dirty WHERE server = ? AND kind = ? AND zone = ? AND mob = ? AND item = ?")
+        .bind(g.server, g.kind, g.zone, g.mob, g.item));
+    }
+
+    await env.DB.batch(writes);
   }
 
   // Write the merged file of every server whose recount is through.
@@ -1433,6 +1457,14 @@ async function merge(env, deadline) {
   await env.DB.prepare(
     "INSERT INTO meta (key, value) VALUES ('last_merge', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
     .bind(Math.floor(Date.now() / 1000)).run();
+}
+
+const RECOUNT_BATCH = 100;
+
+/** A recount key compared the way the tables' NOCASE columns compare (ASCII letters in either case). */
+function recountKey(r) {
+  const fold = (v) => String(v).replace(/[A-Z]/g, (c) => c.toLowerCase());
+  return [fold(r.server), r.kind, fold(r.zone), fold(r.mob), fold(r.item)].join(" ");
 }
 
 /** Kills (or drops) of one mob (and item): lines closer than five seconds are one bunch, counted as the most any one player saw. */
@@ -1502,7 +1534,7 @@ class Names {
   }
 }
 
-// ───────────────────────── phone item search ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ phone item search â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const MAX_PHONE_BYTES = 2 * 1024 * 1024;
 const PHONE_MIN_SECONDS = 60;
@@ -1511,7 +1543,7 @@ const MAX_ITEM_ROWS = 150;
 /** Drops counted so far whose item name contains the text, with the kills of the same mob. */
 async function itemSearch(env, server, text) {
   const q = text.trim();
-  if (!SERVER.test(server)) return json({ error: "Bad server." }, 400);
+  if (!DROP_SERVERS.has(server)) return json({ error: "Bad server." }, 400);
   if (q.length < 2 || q.length > 60) return json({ rows: [] });
   const like = "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
   const { results } = await env.DB.prepare(
@@ -1561,9 +1593,9 @@ async function phoneRemove(request, env, id) {
   return json({ ok: true });
 }
 
-// ───────────────────────── player count ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ player count â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-// ───────────────────────── item focus lookup ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ item focus lookup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const ITEM_NAME = /^[A-Za-z0-9 '`,.:()\-]{2,80}$/;
 const ITEM_ID = /^[0-9]{1,8}$/;
@@ -1707,7 +1739,7 @@ async function stats(env, withVersions) {
   return result;
 }
 
-// ───────────────────────── helpers ─────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async function isAdmin(request, env) {
   const header = request.headers.get("Authorization") || "";
