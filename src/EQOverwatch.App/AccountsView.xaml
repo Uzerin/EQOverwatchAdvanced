@@ -9,7 +9,9 @@
             <TextBlock Text="Login Name" VerticalAlignment="Center" Margin="0,0,6,0"/>
             <TextBox Width="140" Margin="0,0,14,0" Text="{Binding AccountLoginName, UpdateSourceTrigger=PropertyChanged}"/>
             <TextBlock Text="Password" VerticalAlignment="Center" Margin="0,0,6,0"/>
-            <PasswordBox x:Name="PasswordInput" Width="140" Margin="0,0,14,0" VerticalContentAlignment="Center"/>
+            <PasswordBox x:Name="PasswordInput" Width="140" Margin="0,0,14,0" VerticalContentAlignment="Center" Padding="6,4"
+                         Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                         BorderBrush="{DynamicResource BorderSoftBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}"/>
             <Button Content="Save Account" Click="SaveAccount_Click" Padding="12,3"/>
         </WrapPanel>
         <TextBlock DockPanel.Dock="Top" Style="{DynamicResource HintText}" Margin="0,0,0,8" TextWrapping="Wrap"
