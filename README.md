@@ -6,9 +6,6 @@ Everything in [EQ Overwatch](https://github.com/Uzerin/EQOverwatch), plus an opt
 in the chain it presses your Complete Heal key (and an optional assist key) while EverQuest is the window in front. Switch it on under
 Settings → Cleric CH chain → Advanced…, or with its hotkey (Ctrl+Alt+F9). On first start it copies your EQ Overwatch settings.
 
-It can also log into your EverQuest accounts: on **Characters → Accounts**, save each account once (passwords are encrypted for your
-Windows user and never leave the PC), then **Log In** starts the game, enters your last played server and stops at character select.
-
 A free Windows companion for EverQuest. It reads your game logs and puts timers, alerts, damage meters and raid tools on screen, for
 as many characters as you play.
 
