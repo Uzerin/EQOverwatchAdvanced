@@ -180,6 +180,7 @@ public sealed partial class MainViewModel
 
     partial void RestoreEdition(AppSettings settings)
     {
+        RestoreAccounts(settings);
         AutoClickTimed = settings.AutoClickTimed;
         AutoClickIntervalText = Math.Clamp(settings.AutoClickIntervalSeconds <= 0 ? AutoClickService.DefaultIntervalSeconds : settings.AutoClickIntervalSeconds,
             AutoClickService.MinIntervalSeconds, AutoClickService.MaxIntervalSeconds).ToString("0.0", CultureInfo.CurrentCulture);
@@ -194,6 +195,7 @@ public sealed partial class MainViewModel
 
     partial void SaveEdition(AppSettings settings)
     {
+        SaveAccounts(settings);
         settings.AutoClickEnabled = AutoClickEnabled;
         settings.AutoClickTimed = AutoClickTimed;
         settings.AutoClickIntervalSeconds = _pipeline.AutoClick.IntervalSeconds;

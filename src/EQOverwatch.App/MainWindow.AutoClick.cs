@@ -9,7 +9,11 @@ public partial class MainWindow
     private AutoClickWindow? _autoClickWindow;
     private GlobalHotkey? _hotkey;
 
-    partial void OnEditionCreated() => _viewModel.ShowAutoClickRequested += OpenAutoClickWindow;
+    partial void OnEditionCreated()
+    {
+        _viewModel.ShowAutoClickRequested += OpenAutoClickWindow;
+        AddAccountsTab();
+    }
 
     partial void OnEditionSourceInitialized()
     {

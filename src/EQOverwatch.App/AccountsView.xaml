@@ -1,0 +1,54 @@
+<UserControl x:Class="EQOverwatch.App.AccountsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="6">
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock Text="Account" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox Width="140" Margin="0,0,14,0" Text="{Binding AccountName, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="A name for the account, like &quot;Ream box&quot;."/>
+            <TextBlock Text="Login Name" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox Width="140" Margin="0,0,14,0" Text="{Binding AccountLoginName, UpdateSourceTrigger=PropertyChanged}"/>
+            <TextBlock Text="Password" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <PasswordBox x:Name="PasswordInput" Width="140" Margin="0,0,14,0" VerticalContentAlignment="Center"/>
+            <Button Content="Save Account" Click="SaveAccount_Click" Padding="12,3"/>
+        </WrapPanel>
+        <TextBlock DockPanel.Dock="Top" Style="{StaticResource HintText}" Margin="0,0,0,8" TextWrapping="Wrap"
+                   Text="Passwords are encrypted for your Windows user only. They are never synced, backed up or shared."/>
+        <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <TextBlock Text="Seconds to the login screen" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox Width="44" Margin="0,0,14,0" Text="{Binding AccountLoginWaitText, UpdateSourceTrigger=LostFocus}"
+                     ToolTip="How long after the game's window opens the password is typed. Raise it if the login screen is slow."/>
+            <TextBlock Text="Seconds to the server list" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBox Width="44" Margin="0,0,14,0" Text="{Binding AccountServerWaitText, UpdateSourceTrigger=LostFocus}"
+                     ToolTip="How long after the password the last played server is entered."/>
+        </WrapPanel>
+        <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource HintText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                   Text="Log In starts EverQuest without the launcher, types the password, enters the last played server and stops at character select. Leave the EverQuest window in front until then: keys are only pressed while it is. If the game needs patching, run the launcher once."/>
+        <TextBlock DockPanel.Dock="Bottom" FontWeight="SemiBold" Margin="0,8,0,0" TextWrapping="Wrap" Text="{Binding AccountStatus}"/>
+        <DataGrid HorizontalAlignment="Left" VerticalAlignment="Top" ItemsSource="{Binding AccountRows}" AutoGenerateColumns="False"
+                  CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Account" Binding="{Binding Name, Mode=OneWay}" Width="Auto"/>
+                <DataGridTextColumn Header="Login Name" Binding="{Binding LoginName, Mode=OneWay}" Width="Auto"/>
+                <DataGridTextColumn Header="Password" Binding="{Binding Password, Mode=OneWay}" Width="Auto"/>
+                <DataGridTemplateColumn Width="Auto">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Log In" Margin="4,1" Padding="12,3"
+                                        Command="{Binding DataContext.LogInCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"/>
+                                <Button Content="Edit" Style="{StaticResource SecondaryButton}" Margin="4,1" Padding="10,3"
+                                        Command="{Binding DataContext.EditAccountCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"/>
+                                <Button Content="Remove" Style="{StaticResource SecondaryButton}" Margin="4,1" Padding="10,3"
+                                        Command="{Binding DataContext.RemoveAccountCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>
