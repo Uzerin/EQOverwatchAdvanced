@@ -14,6 +14,7 @@
 //   DELETE /v1/drops/{server}/{id}       take your drops down          (X-Install-Key)
 //   PUT    /v1/leveling/{server}/{id}    upload leveling stretches (gzip JSON, X-Install-Key)  once an hour
 //   GET    /v1/leveling/{server}[?skip=id] everyone's leveling per player, zone, 5-level band, solo/group (players numbered, not named)
+//   GET    /v1/leveling/all[?skip=id]    the same for every live and TLP server at once, each row with its server (v)
 //   DELETE /v1/leveling/{server}/{id}    take your leveling down          (X-Install-Key)
 //   PUT    /v1/firsts/{server}/{id}      share raid fights for Server First, WITH names and guilds (X-Install-Key)  up to 200 a day
 //   GET    /v1/firsts/{server}[?me=id]   each mob's first kill, open raid targets and class benchmarks
@@ -258,7 +259,11 @@ async function route(request, env) {
       return json({ error: "Bad server." }, 400);
     }
 
+    if (parts.length === 3 && method === "GET" && server === "all") return levelingDownloadAll(env, url.searchParams.get("skip") || "");
     if (parts.length === 3 && method === "GET") return levelingDownload(env, server, url.searchParams.get("skip") || "");
+    if (parts.length === 4 && method === "PUT" && !DROP_SERVERS.has(server)) {
+      return json({ error: "That server isn't supported for shared data.", unsupported: true }, 403);
+    }
     if (parts.length === 4 && method === "PUT" && ID.test(parts[3])) return levelingUpload(request, env, server, parts[3]);
     if (parts.length === 4 && method === "DELETE" && ID.test(parts[3])) return removeMine(request, env, server, parts[3], "leveling");
   }
@@ -697,25 +702,17 @@ async function upload(request, env, server, id) {
     ]);
   }
 
-  // X-Replace: the app read its logs again under new rules, so this upload replaces everything it shared on this server before.
-  if (install && request.headers.get("X-Replace") === "1") {
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT OR IGNORE INTO dirty (server, kind, zone, mob, item) SELECT DISTINCT server, kind, zone, mob, item FROM events " +
-        "WHERE server = ? AND contributor = ?").bind(server, id),
-      env.DB.prepare("DELETE FROM events WHERE server = ? AND contributor = ?").bind(server, id),
-      env.DB.prepare("DELETE FROM coin WHERE server = ? AND contributor = ?").bind(server, id),
-      env.DB.prepare("DELETE FROM uploads WHERE server = ? AND id = ?").bind(server, id),
-      env.DB.prepare("INSERT INTO merged (server, pending) VALUES (?, 1) ON CONFLICT(server) DO UPDATE SET pending = 1").bind(server),
-    ]);
-  }
-
-  const added = await ingest(env, server, id, file);
+  // X-Replace: the app read its logs again under new rules, so this upload replaces everything it shared on this server before. The new
+  // events are added first and what is no longer in the upload is removed last, so an upload cut off part way (the app stopped waiting)
+  // never leaves less than before, and the app's next try finishes it.
+  const replace = !!install && request.headers.get("X-Replace") === "1";
+  const added = await ingest(env, server, id, file, replace);
   await env.DB.prepare(
     "INSERT INTO uploads (server, id, updated, kills, drops, size) VALUES (?, ?, ?, ?, ?, ?) " +
-    "ON CONFLICT(server, id) DO UPDATE SET updated = excluded.updated, kills = uploads.kills + excluded.kills, " +
-    "drops = uploads.drops + excluded.drops, size = excluded.size")
-    .bind(server, id, now, added.kills, added.drops, bytes.length).run();
+    "ON CONFLICT(server, id) DO UPDATE SET updated = excluded.updated, " +
+    (replace ? "kills = excluded.kills, drops = excluded.drops, " : "kills = uploads.kills + excluded.kills, drops = uploads.drops + excluded.drops, ") +
+    "size = excluded.size")
+    .bind(server, id, now, replace ? added.totalKills : added.kills, replace ? added.totalDrops : added.drops, bytes.length).run();
   return json({ ok: true, updated: now, kills: added.kills, drops: added.drops });
 }
 
@@ -887,7 +884,7 @@ function cleanItem(item) {
   return name;
 }
 
-async function ingest(env, server, contributor, file) {
+async function ingest(env, server, contributor, file, replace = false) {
   const name = (list, index) => (Number.isInteger(index) && index >= 0 && index < list.length && typeof list[index] === "string"
     ? list[index].trim().slice(0, 120) : null);
   const zones = (Array.isArray(file.Zones) ? file.Zones : []).map((z) => (typeof z === "string" ? canonicalZone(z.trim()) : z));
@@ -931,6 +928,14 @@ async function ingest(env, server, contributor, file) {
     coin.push({ zone, mob, copper: c[3], t: c[0] });
   }
 
+  // Replacing: this install's coin rows that are not in the upload go at the end.
+  let staleCoin = [];
+  if (replace) {
+    const { results: had } = await env.DB.prepare("SELECT mob, t FROM coin WHERE server = ? AND contributor = ?").bind(server, contributor).all();
+    const keep = new Set(coin.map((c) => `${c.mob.toLowerCase()}|${c.t}`));
+    staleCoin = (had || []).filter((c) => !keep.has(`${c.mob.toLowerCase()}|${c.t}`));
+  }
+
   if (coin.length > 0) {
     const coinStatements = [];
     for (let i = 0; i < coin.length; i += 16) {
@@ -949,14 +954,16 @@ async function ingest(env, server, contributor, file) {
     }
   }
 
-  if (events.length === 0) {
+  if (events.length === 0 && !replace) {
     return { kills: 0, drops: 0 };
   }
 
-  await placeUnzoned(env, server, events);
-  await leaveOutNotMobs(env, server, events);
+  if (events.length > 0) {
+    await placeUnzoned(env, server, events);
+    await leaveOutNotMobs(env, server, events);
+  }
 
-  // What this install already shared in the same time span.
+  // What this install already shared in the same time span (replacing: everything it shared on this server).
   let min = Infinity;
   let max = -Infinity;
   for (const e of events) {
@@ -964,21 +971,25 @@ async function ingest(env, server, contributor, file) {
     if (e.t > max) max = e.t;
   }
 
-  const { results } = await env.DB.prepare(
-    "SELECT kind, zone, mob, item, t FROM events WHERE server = ? AND contributor = ? AND t BETWEEN ? AND ?")
-    .bind(server, contributor, min, max).all();
+  const { results } = replace
+    ? await env.DB.prepare("SELECT rowid AS r, kind, zone, mob, item, t FROM events WHERE server = ? AND contributor = ?")
+      .bind(server, contributor).all()
+    : await env.DB.prepare(
+      "SELECT rowid AS r, kind, zone, mob, item, t FROM events WHERE server = ? AND contributor = ? AND t BETWEEN ? AND ?")
+      .bind(server, contributor, min, max).all();
   const have = new Map();
-  for (const r of results) {
+  for (const r of results || []) {
     const k = eventKey(r);
-    have.set(k, (have.get(k) || 0) + 1);
+    if (!have.has(k)) have.set(k, []);
+    have.get(k).push(r);
   }
 
   const fresh = [];
   for (const e of events) {
     const k = eventKey(e);
-    const n = have.get(k) || 0;
-    if (n > 0) {
-      have.set(k, n - 1);
+    const list = have.get(k);
+    if (list && list.length > 0) {
+      list.pop();
     } else {
       fresh.push(e);
     }
@@ -1016,7 +1027,51 @@ async function ingest(env, server, contributor, file) {
     await env.DB.batch(statements.slice(i, i + 50));
   }
 
-  return { kills: fresh.filter((e) => e.kind === 0).length, drops: fresh.filter((e) => e.kind === 1).length };
+  // Replacing, once the upload is all in: remove what it no longer has.
+  if (replace) {
+    const stale = [...have.values()].flat();
+    const removals = [];
+    const staleKeys = new Map();
+    for (const r of stale) staleKeys.set(groupKey(r), r);
+    const dirtyStale = [...staleKeys.values()];
+    for (let i = 0; i < dirtyStale.length; i += 20) {
+      const rows = dirtyStale.slice(i, i + 20);
+      const values = [];
+      for (const e of rows) values.push(server, e.kind, e.zone, e.mob, e.item);
+      removals.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO dirty (server, kind, zone, mob, item) VALUES " + rows.map(() => "(?, ?, ?, ?, ?)").join(", "))
+        .bind(...values));
+    }
+
+    for (let i = 0; i < stale.length; i += 90) {
+      const ids = stale.slice(i, i + 90).map((r) => r.r);
+      removals.push(env.DB.prepare(`DELETE FROM events WHERE rowid IN (${ids.map(() => "?").join(", ")})`).bind(...ids));
+    }
+
+    for (let i = 0; i < staleCoin.length; i += 45) {
+      const rows = staleCoin.slice(i, i + 45);
+      const values = [server, contributor];
+      for (const c of rows) values.push(c.mob, c.t);
+      removals.push(env.DB.prepare(
+        "DELETE FROM coin WHERE server = ? AND contributor = ? AND (mob, t) IN (VALUES " + rows.map(() => "(?, ?)").join(", ") + ")")
+        .bind(...values));
+    }
+
+    if (removals.length > 0) {
+      removals.push(env.DB.prepare(
+        "INSERT INTO merged (server, pending) VALUES (?, 1) ON CONFLICT(server) DO UPDATE SET pending = 1").bind(server));
+      for (let i = 0; i < removals.length; i += 50) {
+        await env.DB.batch(removals.slice(i, i + 50));
+      }
+    }
+  }
+
+  return {
+    kills: fresh.filter((e) => e.kind === 0).length,
+    drops: fresh.filter((e) => e.kind === 1).length,
+    totalKills: events.filter((e) => e.kind === 0).length,
+    totalDrops: events.filter((e) => e.kind === 1).length,
+  };
 }
 
 function backed(times, t) {
@@ -1174,6 +1229,28 @@ async function levelingDownload(env, server, skip) {
   const rows = (result.results || []).map((r) => {
     if (!numbers.has(r.contributor)) numbers.set(r.contributor, numbers.size + 1);
     return { z: r.zone, b: r.b, g: r.grp, p: numbers.get(r.contributor), s: r.s, x: r.x, k: r.k, c: r.c, a: r.a, q: r.q ? 1 : 0 };
+  });
+  const zones = [...new Set(rows.map((r) => r.z))];
+  return json({ rows, zones, players: numbers.size }, 200, { "Cache-Control": "public, max-age=3600" });
+}
+
+/**
+ * Everyone's leveling on every live and TLP server at once (1.19.0: the app ranks zones from all servers together, each player's rate
+ * against their server's typical rate). Each row names its server (v); players are numbered for this answer only.
+ */
+async function levelingDownloadAll(env, skip) {
+  const band = `((level - 1) / ${BAND}) * ${BAND} + 1`;
+  const set = [...DROP_SERVERS];
+  const result = await env.DB.prepare(
+    `SELECT l.server, l.contributor, l.zone, ${band} AS b, l.grp, SUM(l.seconds) AS s, SUM(l.xp) AS x, SUM(l.kills) AS k, ` +
+    "SUM(COALESCE(e.copper, 0)) AS c, SUM(COALESCE(e.aa, 0)) AS a, (l.xp <= 0) AS q FROM leveling l LEFT JOIN leveling_extra e " +
+    "ON e.server = l.server AND e.contributor = l.contributor AND e.t = l.t AND e.zone = l.zone AND e.grp = l.grp " +
+    `WHERE l.server IN ${inList(set)} AND l.contributor <> ? AND l.contributor NOT IN (SELECT id FROM installs WHERE blocked = 1) ` +
+    "GROUP BY l.server, l.contributor, l.zone, b, l.grp, q").bind(...set, ID.test(skip) ? skip : "").all();
+  const numbers = new Map();
+  const rows = (result.results || []).map((r) => {
+    if (!numbers.has(r.contributor)) numbers.set(r.contributor, numbers.size + 1);
+    return { v: r.server, z: r.zone, b: r.b, g: r.grp, p: numbers.get(r.contributor), s: r.s, x: r.x, k: r.k, c: r.c, a: r.a, q: r.q ? 1 : 0 };
   });
   const zones = [...new Set(rows.map((r) => r.z))];
   return json({ rows, zones, players: numbers.size }, 200, { "Cache-Control": "public, max-age=3600" });
