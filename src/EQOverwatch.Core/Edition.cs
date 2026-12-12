@@ -12,7 +12,7 @@ public static class Edition
     public const string Repository = "Uzerin/EQOverwatchAdvanced";
 
     /// <summary>The installer's id (its Windows uninstall entry) and the installer file's name.</summary>
-    public const string InstallId = "EQOverwatch";
+    public const string InstallId = "EQOverwatchAdvanced";
 
     /// <summary>Folder under <c>%LocalAppData%</c> that holds this edition's settings and data.</summary>
     public const string SettingsFolderName = "EQOverwatch"; // shared with EQ Overwatch
