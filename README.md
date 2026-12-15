@@ -87,6 +87,7 @@ uploads when you close it, and does both every 6 hours while you play. Server Fi
 ## Changelog
 
 ### 1.23.0
+- Shared data syncs every hour while the app is open, even when nobody is playing
 - New Game Updates tab: every EverQuest patch and hotfix note, searchable, with new ones marked and the likely next patch day
 - Taunt success rates in each fight's Damage Taken table
 - Tradeskills list the recipes that still give skill-ups past 300

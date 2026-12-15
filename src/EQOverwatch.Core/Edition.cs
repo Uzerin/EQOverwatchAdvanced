@@ -25,4 +25,7 @@ public static class Edition
     /// first), or null.
     /// </summary>
     public static string? MoveFromFolderName => "EQOverwatchAdvanced";
+
+    /// <summary>True: shared data downloads on every open and syncs every hour while the app runs, whether or not a character plays.</summary>
+    public const bool SyncWithoutPlay = true;
 }

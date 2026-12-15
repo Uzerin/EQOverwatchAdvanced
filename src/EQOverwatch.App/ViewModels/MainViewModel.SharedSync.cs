@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using EQOverwatch.Core;
 using CommunityToolkit.Mvvm.Input;
 using EQOverwatch.Core.Settings;
 using EQOverwatch.Core.Sharing;
@@ -160,7 +161,7 @@ public sealed partial class MainViewModel
             _lastSharedSyncUtc = nowUtc;
             _lastSharedUploadUtc = nowUtc;
             _sharedPlayedBeforeOpen = _sharedClosedUtc is not null && SharedSyncRules.LogsChanged(_sharedLogSizes, CurrentLogSizes());
-            if (SharedSyncRules.DownloadOnOpen(_sharedClosedUtc is null, _sharedPlayedLastSession, _sharedPlayedBeforeOpen))
+            if (SharedSyncRules.DownloadOnOpen(Edition.SyncWithoutPlay || _sharedClosedUtc is null, _sharedPlayedLastSession, _sharedPlayedBeforeOpen))
             {
                 StartSharedSync(download: true, upload: false, nowUtc);
             }
@@ -177,7 +178,7 @@ public sealed partial class MainViewModel
         if (nowUtc >= _nextSharedPlayCheck)
         {
             _nextSharedPlayCheck = nowUtc + TimeSpan.FromMinutes(1);
-            if (SharedSyncRules.SyncDue(nowUtc, _lastSharedSyncUtc, PlayedSince(_lastSharedSyncUtc)))
+            if (SharedSyncRules.SyncDue(nowUtc, _lastSharedSyncUtc, Edition.SyncWithoutPlay || PlayedSince(_lastSharedSyncUtc)))
             {
                 StartSharedSync(download: true, upload: true, nowUtc);
             }

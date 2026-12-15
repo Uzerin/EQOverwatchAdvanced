@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using EQOverwatch.Core.Settings;
 using EQOverwatch.App.ViewModels;
 using EQOverwatch.Core.Firsts;
@@ -140,7 +140,7 @@ public partial class MainViewModelTests
             {
                 idle.Vm.Logs.AddFile(log);
                 idle.Vm.Refresh();
-                Assert.False(idle.Vm.SharedDownloadsOpen);
+                Assert.Equal(EQOverwatch.Core.Edition.SyncWithoutPlay, idle.Vm.SharedDownloadsOpen);
                 Assert.False(idle.Vm.NeedsCloseSync);
             }
 

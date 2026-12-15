@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using EQOverwatch.App.ViewModels;
 using EQOverwatch.Core.Firsts;
 using Xunit;
@@ -67,7 +67,7 @@ public partial class MainViewModelTests
         h.Vm.Logs.AddFile(log!);
         h.Vm.Refresh();
 
-        Assert.False(h.Vm.SharedDownloadsOpen);
+        Assert.Equal(EQOverwatch.Core.Edition.SyncWithoutPlay, h.Vm.SharedDownloadsOpen);
         Assert.False(h.Vm.NeedsCloseSync);
     }
 
