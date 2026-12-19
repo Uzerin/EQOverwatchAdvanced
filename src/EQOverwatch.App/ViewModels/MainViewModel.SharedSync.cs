@@ -178,9 +178,11 @@ public sealed partial class MainViewModel
         if (nowUtc >= _nextSharedPlayCheck)
         {
             _nextSharedPlayCheck = nowUtc + TimeSpan.FromMinutes(1);
-            if (SharedSyncRules.SyncDue(nowUtc, _lastSharedSyncUtc, Edition.SyncWithoutPlay || PlayedSince(_lastSharedSyncUtc)))
+            // Downloads every hour while the app is open; uploads only when a character played since the last sync.
+            bool played = PlayedSince(_lastSharedSyncUtc);
+            if (SharedSyncRules.SyncDue(nowUtc, _lastSharedSyncUtc, Edition.SyncWithoutPlay || played))
             {
-                StartSharedSync(download: true, upload: true, nowUtc);
+                StartSharedSync(download: true, upload: played, nowUtc);
             }
         }
     }
