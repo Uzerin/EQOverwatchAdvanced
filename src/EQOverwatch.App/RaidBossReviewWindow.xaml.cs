@@ -7,12 +7,12 @@ using EQOverwatch.Core;
 
 namespace EQOverwatch.App;
 
-/// <summary>One row of the review: a marked or blocked mob.</summary>
+/// <summary>One row of the review: a marked, blocked or locked mob.</summary>
 public sealed record RaidBossReviewRow(string Mob, int Installs, int Kills, string Zones, string Status, bool Everywhere, bool Blocked, AdminMark Mark);
 
 /// <summary>
 /// EQ Overwatch Advanced: every mob players marked as a raid boss, with how many installs marked it, its ranked kills by zone and its
-/// blocks; block or unblock a mob in every zone or in one. A change is used by this app at once; other apps read it within a day.
+/// blocks and locks; block a mob, or lock it as a raid boss, in every zone or in one. A change is used by this app at once; other apps read it within a day.
 /// </summary>
 public partial class RaidBossReviewWindow : Window
 {
@@ -42,7 +42,7 @@ public partial class RaidBossReviewWindow : Window
     {
         KeyStatus.Text = RaidBossAdmin.HasKey ? "Admin key saved." : "No admin key: read-only until you paste it.";
         ForgetKeyButton.IsEnabled = RaidBossAdmin.HasKey;
-        BlockButton.IsEnabled = UnblockButton.IsEnabled = RaidBossAdmin.HasKey && Grid.SelectedItem is not null;
+        BlockButton.IsEnabled = UnblockButton.IsEnabled = LockButton.IsEnabled = UnlockButton.IsEnabled = RaidBossAdmin.HasKey && Grid.SelectedItem is not null;
     }
 
     private async void SaveKey_Click(object sender, RoutedEventArgs e)
@@ -109,7 +109,10 @@ public partial class RaidBossReviewWindow : Window
             List<AdminMarkZone> zones = m.Zones ?? new List<AdminMarkZone>();
             bool everywhere = blocks.Any(b => string.IsNullOrEmpty(b.Zone));
             bool blocked = blocks.Count > 0;
-            if ((show == 0 && (everywhere || m.Installs == 0)) || (show == 1 && !blocked))
+            List<AdminBlock> locks = m.Locks ?? new List<AdminBlock>();
+            bool builtIn = !everywhere && locks.Count == 0 && _viewModel.AlwaysRaidBoss(m.Mob);
+            if ((show == 0 && (everywhere || m.Installs == 0 || builtIn || locks.Any(l => string.IsNullOrEmpty(l.Zone))))
+                || (show == 1 && locks.Count == 0) || (show == 2 && !blocked))
             {
                 continue;
             }
@@ -120,17 +123,35 @@ public partial class RaidBossReviewWindow : Window
                 continue;
             }
 
-            string status = !blocked ? "Raid boss"
-                : everywhere ? "Blocked: all zones"
-                : "Blocked in " + string.Join(", ", blocks.Select(b => b.Zone));
+            var states = new List<string>();
+            if (locks.Count > 0)
+            {
+                states.Add(Where("Locked", locks));
+            }
+
+            if (blocked)
+            {
+                states.Add(Where("Blocked", blocks));
+            }
+
+            string status = states.Count > 0 ? string.Join("; ", states) : builtIn ? "Built in" : "Raid boss";
             rows.Add(new RaidBossReviewRow(m.Mob, m.Installs, zones.Sum(z => z.Kills), zoneText, status, everywhere, blocked, m));
         }
 
         Grid.ItemsSource = rows;
         Grid.SelectedItem = rows.FirstOrDefault(r => r.Mob == keep);
+        int lockedCount = _marks.Count(m => (m.Locks ?? new List<AdminBlock>()).Count > 0);
         int blockedCount = _marks.Count(m => (m.Blocks ?? new List<AdminBlock>()).Count > 0);
-        Status.Text = $"{rows.Count} shown. {_marks.Count(m => m.Installs > 0)} mobs marked, {blockedCount} blocked.";
+        Status.Text = $"{rows.Count} shown. {_marks.Count(m => m.Installs > 0)} mobs marked, {lockedCount} locked, {blockedCount} blocked.";
         ShowPicked();
+    }
+
+    /// <summary>"Locked: all zones", "Blocked in Zone One" or both ("Locked: all zones, Zone One").</summary>
+    private static string Where(string what, List<AdminBlock> entries)
+    {
+        string zones = string.Join(", ", entries.Where(e => !string.IsNullOrEmpty(e.Zone)).Select(e => e.Zone));
+        return entries.All(e => !string.IsNullOrEmpty(e.Zone)) ? $"{what} in {zones}"
+            : $"{what}: all zones" + (zones.Length > 0 ? ", " + zones : string.Empty);
     }
 
     private void Grid_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowPicked();
@@ -149,6 +170,7 @@ public partial class RaidBossReviewWindow : Window
         ZonePicker.Items.Add(AllZones);
         foreach (string zone in (row.Mark.Zones ?? new List<AdminMarkZone>()).Select(z => z.Zone)
                      .Concat((row.Mark.Blocks ?? new List<AdminBlock>()).Select(b => b.Zone))
+                     .Concat((row.Mark.Locks ?? new List<AdminBlock>()).Select(b => b.Zone))
                      .Where(z => !string.IsNullOrEmpty(z)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             ZonePicker.Items.Add(zone);
@@ -158,11 +180,15 @@ public partial class RaidBossReviewWindow : Window
         ShowKey();
     }
 
-    private async void Block_Click(object sender, RoutedEventArgs e) => await SetBlockedAsync(true);
+    private async void Block_Click(object sender, RoutedEventArgs e) => await SetAsync(locks: false, on: true);
 
-    private async void Unblock_Click(object sender, RoutedEventArgs e) => await SetBlockedAsync(false);
+    private async void Unblock_Click(object sender, RoutedEventArgs e) => await SetAsync(locks: false, on: false);
 
-    private async Task SetBlockedAsync(bool blocked)
+    private async void Lock_Click(object sender, RoutedEventArgs e) => await SetAsync(locks: true, on: true);
+
+    private async void Unlock_Click(object sender, RoutedEventArgs e) => await SetAsync(locks: true, on: false);
+
+    private async Task SetAsync(bool locks, bool on)
     {
         if (Grid.SelectedItem is not RaidBossReviewRow row)
         {
@@ -171,19 +197,22 @@ public partial class RaidBossReviewWindow : Window
 
         string zone = ZonePicker.SelectedItem as string is { } z && z != AllZones ? z : string.Empty;
         string where = zone.Length > 0 ? $" in {zone}" : " in every zone";
-        if (blocked && MessageBox.Show(this, $"Block {row.Mob}{where}? It stops counting as a raid boss for everyone.", Title,
+        string ask = locks ? $"Lock {row.Mob} as a raid boss{where}? It counts as one for everyone, and nobody can untick it."
+            : $"Block {row.Mob}{where}? It stops counting as a raid boss for everyone.";
+        if (on && MessageBox.Show(this, ask, Title,
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
         {
             return;
         }
 
-        BlockButton.IsEnabled = UnblockButton.IsEnabled = false;
+        BlockButton.IsEnabled = UnblockButton.IsEnabled = LockButton.IsEnabled = UnlockButton.IsEnabled = false;
         try
         {
-            await _admin.SetBlockedAsync(row.Mob, zone, NoteBox.Text.Trim(), blocked);
+            string note = NoteBox.Text.Trim();
+            await (locks ? _admin.SetLockedAsync(row.Mob, zone, note, on) : _admin.SetBlockedAsync(row.Mob, zone, note, on));
             NoteBox.Clear();
             await LoadAsync();
-            Status.Text = $"{(blocked ? "Blocked" : "Unblocked")} {row.Mob}{where}. " + Status.Text;
+            Status.Text = $"{(locks ? on ? "Locked" : "Unlocked" : on ? "Blocked" : "Unblocked")} {row.Mob}{where}. " + Status.Text;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {

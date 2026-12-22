@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Review Raid Boss Marks"
         Icon="pack://application:,,,/Assets/EQOverwatch.ico"
-        Width="900" Height="640" MinWidth="640" MinHeight="360"
+        Width="1020" Height="640" MinWidth="640" MinHeight="360"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource WindowBgBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
@@ -19,7 +19,8 @@
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <TextBlock Text="Show" VerticalAlignment="Center" Margin="0,0,6,0"/>
             <ComboBox x:Name="ShowPicker" Width="190" SelectionChanged="Filter_Changed">
-                <ComboBoxItem Content="Marked, not blocked" IsSelected="True"/>
+                <ComboBoxItem Content="Marked, not reviewed" IsSelected="True"/>
+                <ComboBoxItem Content="Locked"/>
                 <ComboBoxItem Content="Blocked"/>
                 <ComboBoxItem Content="All"/>
             </ComboBox>
@@ -32,11 +33,14 @@
                 <WrapPanel>
                     <TextBlock x:Name="PickedMob" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0" Text="Pick a mob."/>
                     <TextBlock Text="Zone" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <ComboBox x:Name="ZonePicker" MinWidth="220" ToolTip="All zones, or only one zone where the mob isn't a raid boss."/>
+                    <ComboBox x:Name="ZonePicker" MinWidth="220" ToolTip="All zones, or only one. An entry for one zone wins there over one for all zones."/>
                     <TextBlock Text="Note" VerticalAlignment="Center" Margin="14,0,6,0"/>
-                    <TextBox x:Name="NoteBox" Width="180" ToolTip="Why it isn't a raid boss (kept on the service)."/>
-                    <Button x:Name="BlockButton" Content="Block" Margin="10,0,0,0" Padding="14,3" Click="Block_Click"
-                            ToolTip="Not a raid boss: it can't be marked, and its kills leave the ranking, Server First and Raid Link."/>
+                    <TextBox x:Name="NoteBox" Width="180" ToolTip="Why it is or isn't a raid boss (kept on the service)."/>
+                    <Button x:Name="LockButton" Content="Lock" Margin="10,0,0,0" Padding="14,3" Click="Lock_Click"
+                            ToolTip="Always a raid boss: it counts for everyone and nobody can untick it. Takes off its block for the same zone."/>
+                    <Button x:Name="UnlockButton" Content="Unlock" Margin="6,0,0,0" Padding="14,3" Click="Unlock_Click"/>
+                    <Button x:Name="BlockButton" Content="Block" Margin="14,0,0,0" Padding="14,3" Click="Block_Click"
+                            ToolTip="Not a raid boss: it can't be marked, and its kills leave the ranking, Server First and Raid Link. Takes off its lock for the same zone."/>
                     <Button x:Name="UnblockButton" Content="Unblock" Margin="6,0,0,0" Padding="14,3" Click="Unblock_Click"/>
                 </WrapPanel>
                 <TextBlock x:Name="Status" Margin="0,8,0,0" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>

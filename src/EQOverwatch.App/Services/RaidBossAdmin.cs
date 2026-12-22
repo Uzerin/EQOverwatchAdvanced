@@ -13,7 +13,7 @@ namespace EQOverwatch.App.Services;
 /// <summary>One zone a marked mob was killed in on the ranking, with how many kills.</summary>
 public sealed record AdminMarkZone([property: JsonPropertyName("z")] string Zone, [property: JsonPropertyName("k")] int Kills);
 
-/// <summary>A block on the service: every zone (empty <see cref="Zone"/>) or one.</summary>
+/// <summary>A block or a lock on the service: every zone (empty <see cref="Zone"/>) or one.</summary>
 public sealed record AdminBlock(
     [property: JsonPropertyName("z")] string Zone,
     [property: JsonPropertyName("note")] string? Note,
@@ -24,10 +24,11 @@ public sealed record AdminMark(
     [property: JsonPropertyName("m")] string Mob,
     [property: JsonPropertyName("n")] int Installs,
     [property: JsonPropertyName("zones")] List<AdminMarkZone>? Zones,
-    [property: JsonPropertyName("blocks")] List<AdminBlock>? Blocks);
+    [property: JsonPropertyName("blocks")] List<AdminBlock>? Blocks,
+    [property: JsonPropertyName("locks")] List<AdminBlock>? Locks = null);
 
 /// <summary>
-/// Reviewing the shared raid boss marks and blocking mobs that aren't raid bosses (EQ Overwatch Advanced). The admin key is typed in by
+/// Reviewing the shared raid boss marks and blocking mobs that aren't raid bosses or locking ones that always are (EQ Overwatch Advanced). The admin key is typed in by
 /// the user and kept encrypted for their Windows account.
 /// </summary>
 public sealed class RaidBossAdmin
@@ -79,17 +80,27 @@ public sealed class RaidBossAdmin
     }
 
     /// <summary>Blocks (or unblocks) the mob in <paramref name="zone"/>, or every zone when it is empty.</summary>
-    public async Task SetBlockedAsync(string mob, string zone, string note, bool blocked, CancellationToken cancellation = default)
+    public Task SetBlockedAsync(string mob, string zone, string note, bool blocked, CancellationToken cancellation = default) =>
+        SetAsync("v1/admin/blocked", mob, zone, note, blocked, cancellation);
+
+    /// <summary>Locks the mob as a raid boss (or unlocks it) in <paramref name="zone"/>, or every zone when it is empty. Takes off its block there.</summary>
+    public Task SetLockedAsync(string mob, string zone, string note, bool locked, CancellationToken cancellation = default) =>
+        SetAsync("v1/admin/locked", mob, zone, note, locked, cancellation);
+
+    private async Task SetAsync(string path, string mob, string zone, string note, bool on, CancellationToken cancellation)
     {
-        using var request = Authorized(blocked ? HttpMethod.Post : HttpMethod.Delete, "v1/admin/blocked");
+        using var request = Authorized(on ? HttpMethod.Post : HttpMethod.Delete, path);
         request.Content = new StringContent(JsonSerializer.Serialize(new { m = mob, z = zone, note }), Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await _http.SendAsync(request, cancellation);
         await ThrowIfFailed(response);
     }
 
-    /// <summary>The block list as the app uses it, from the review list.</summary>
-    public static RaidBossBlockList BlockList(IEnumerable<AdminMark> marks) =>
-        new(marks.SelectMany(m => (m.Blocks ?? new List<AdminBlock>()).Select(b => new RaidBossBlock(m.Mob, b.Zone ?? string.Empty))));
+    /// <summary>The blocked and locked mobs as the app uses them, from the review list.</summary>
+    public static RaidBossBlockList BlockList(IReadOnlyCollection<AdminMark> marks) =>
+        new(marks.SelectMany(m => Entries(m, m.Blocks)), marks.SelectMany(m => Entries(m, m.Locks)));
+
+    private static IEnumerable<RaidBossBlock> Entries(AdminMark mark, List<AdminBlock>? list) =>
+        (list ?? new List<AdminBlock>()).Select(b => new RaidBossBlock(mark.Mob, b.Zone ?? string.Empty));
 
     private HttpRequestMessage Authorized(HttpMethod method, string path)
     {

@@ -13,6 +13,6 @@ public static partial class HelpPages
         # Encounter DPS
         ## Encounter DPS
         ### Reviewing raid boss marks
-        Review Marks... in the Raid Bosses window lists every mob players marked as a raid boss, with how many installs marked it, its ranked kills by zone and whether it is blocked. Paste the admin key once (it is kept encrypted for your Windows account). Pick a mob, choose All zones or one zone, and click Block: it stops counting as a raid boss for everyone (marks, the ranking, Server First and Raid Link). Unblock undoes it. This app uses a change at once; other apps read the list within a day.
+        Review Marks... in the Raid Bosses window lists every mob players marked as a raid boss, with how many installs marked it, its ranked kills by zone and whether it is locked, blocked or built in. It opens on the marked mobs you haven't locked or blocked yet. Paste the admin key once (it is kept encrypted for your Windows account). Pick a mob, choose All zones or one zone, and click Block: it stops counting as a raid boss for everyone (marks, the ranking, Server First and Raid Link). Unblock undoes it. Lock makes it a raid boss for everyone, without a tick, and nobody can untick it; Unlock undoes it. Locking takes off a block for the same zone and the other way round, and an entry for one zone wins there over one for all zones. This app uses a change at once; other apps read the list within a day.
         """;
 }
