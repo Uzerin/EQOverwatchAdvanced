@@ -297,6 +297,7 @@ export default {
   // caught up (until a merge first gets all the way through), then they stop at once.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(recordSiteBonuses(env));
+    ctx.waitUntil(updateMinVersion(env).catch((err) => console.error("oldest version failed", String(err && err.stack || err))));
     // One small piece of the heavy shared work per run, so the database is never busy long enough for requests to fail.
     ctx.waitUntil(backgroundStep(env).catch((err) => console.error("background step failed", String(err && err.stack || err))));
     ctx.waitUntil(weeklyPost(env, event.scheduledTime).catch((err) => console.error("weekly post failed", String(err && err.stack || err))));
@@ -323,6 +324,59 @@ export default {
     ctx.waitUntil(merge(env, Date.now() + 25_000));
   },
 };
+
+const MIN_VERSION_KEY = "state/min-version";
+const SHARED_MINORS = 3; // the newest three minor versions may share: with 1.33 out, 1.31 and newer
+const OPEN_TO_ALL = new Set(["ping", "ids", "errors", "community", "sharing", "stats", "phone", "itemfocus", "hooks", "raidlink", "admin"]);
+let minVersion = { value: null, until: 0 };
+
+/**
+ * Shared data is only for the app's newest three minor versions, so old counting mistakes stay out of it. The app says its version in the
+ * User-Agent; versions before 1.26 say none and are too old. Browsers (the phone pages), deleting your own data, the counts, error
+ * reports, Raid Link and Discord posts work for every version. Until the oldest allowed version is known, nothing is refused.
+ */
+async function tooOld(request, env, parts) {
+  const agent = request.headers.get("User-Agent") || "";
+  if (!/^EQOverwatch/i.test(agent) || request.method === "DELETE") return null;
+  if (OPEN_TO_ALL.has(parts[1]) && !(parts[1] === "stats" && parts.length > 2)) return null;
+  const now = Date.now();
+  if (now > minVersion.until) {
+    const kept = await env.FILES.get(MIN_VERSION_KEY, "json").catch(() => null);
+    minVersion = { value: kept?.min || minVersion.value, until: now + 300_000 };
+  }
+
+  const min = minVersion.value;
+  if (!min) return null;
+  const have = /^EQOverwatch[^/]*\/v?(\d+)\.(\d+)\./i.exec(agent);
+  const [major, minor] = min.split(".").map(Number);
+  if (have && (Number(have[1]) > major || (Number(have[1]) === major && Number(have[2]) >= minor))) return null;
+  return json({ error: `${OUTDATED_TEXT} (${min} or newer).`, minVersion: min }, 403);
+}
+
+const OUTDATED_TEXT = "Update EQ Overwatch to keep sharing";
+
+/** The oldest of the newest three minor versions ("1.31") in a list of releases, or "" when there are fewer. */
+function oldestAllowed(list) {
+  const minors = new Set();
+  for (const r of list) {
+    const m = !r.draft && !r.prerelease && /^v(\d+)\.(\d+)\.\d+$/.exec(r.tag_name || "");
+    if (m) minors.add(Number(m[1]) * 100000 + Number(m[2]));
+  }
+  const nth = [...minors].sort((a, b) => b - a)[SHARED_MINORS - 1];
+  return nth === undefined ? "" : `${Math.floor(nth / 100000)}.${nth % 100000}`;
+}
+
+/** Once an hour: the oldest version that may share, from the app's releases. GitHub not answering keeps the last one. */
+async function updateMinVersion(env) {
+  const now = Math.floor(Date.now() / 1000);
+  const kept = await env.FILES.get(MIN_VERSION_KEY, "json").catch(() => null);
+  if (kept && now - kept.at < 3500) return;
+  const response = await fetch("https://api.github.com/repos/Uzerin/EQOverwatch/releases?per_page=100",
+    { headers: { "User-Agent": "eqoverwatch-sharing", Accept: "application/vnd.github+json" } });
+  if (!response.ok) return;
+  const min = oldestAllowed(await response.json());
+  if (min) await env.FILES.put(MIN_VERSION_KEY, JSON.stringify({ min, at: now }));
+}
 
 async function route(request, env) {
   const url = new URL(request.url);
@@ -352,6 +406,9 @@ async function route(request, env) {
   if (parts[0] !== "v1") {
     return json({ error: "Not found." }, 404);
   }
+
+  const outdated = await tooOld(request, env, parts);
+  if (outdated) return outdated;
 
   // The servers that have a merged Drop Table (names and sizes only), so the app can pool servers with the same loot rules.
   if (parts[1] === "merged" && parts.length === 2 && method === "GET") {
@@ -3538,6 +3595,20 @@ async function communityStatsOrLast(env) {
   }
 }
 
+/** Players whose app last reported the latest version or a newer one ("v1.33.1", also with a suffix such as "b"). */
+function updatedClients(rows, latest) {
+  const parts = v => (/^v?(\d+)\.(\d+)\.(\d+)/.exec(v || "") || []).slice(1).map(Number);
+  const want = parts(latest);
+  if (want.length < 3) return 0;
+  const updated = v => {
+    const have = parts(v);
+    if (have.length < 3) return false;
+    const i = have.findIndex((n, k) => n !== want[k]);
+    return i < 0 || have[i] > want[i];
+  };
+  return (rows || []).reduce((sum, r) => sum + (updated(r.version) ? r.n : 0), 0);
+}
+
 async function communityStats(env) {
   const now = Math.floor(Date.now() / 1000);
   const today = day(now);
@@ -3546,7 +3617,7 @@ async function communityStats(env) {
   const pool = s => (SPECIAL_LOOT.has(s) ? s : "others");
   const blocked = "SELECT id FROM installs WHERE blocked = 1";
   // Player counts are worked out on every request, like the top bar's (v1/stats); the heavy totals are kept an hour.
-  const [active, everyone, pingServers, totals, history, github, withoutServer] = await Promise.all([
+  const [active, everyone, pingServers, totals, history, github, withoutServer, versions] = await Promise.all([
     // "Today" is the last 24 hours, so the count doesn't start over at midnight UTC.
     env.DB.prepare("SELECT SUM(last_seen >= ?) AS today, SUM(last_day >= ?) AS week FROM pings").bind(now - 86400, week).first(),
     env.DB.prepare(`SELECT COUNT(DISTINCT id) AS ever, (SELECT MIN(created) FROM installs) AS first FROM (SELECT id FROM pings ` +
@@ -3559,6 +3630,7 @@ async function communityStats(env) {
     cachedValue("community-history-v4", 3600, () => communityHistory(env), env),
     releasesOrLast(env), // a new release shows within minutes
     lastDayWithoutServer(env, now - 86400),
+    env.DB.prepare("SELECT version, COUNT(*) AS n FROM pings GROUP BY version").all(),
   ]);
 
   const players = new Map();
@@ -3584,7 +3656,7 @@ async function communityStats(env) {
     since: everyone?.first ? day(everyone.first) : "",
     k: totals.k, d: totals.d, i: totals.i, h: totals.h, t: totals.t || 0,
     downloads: github.downloads, releases: github.releases, latest: github.latest, latestDate: github.latestDate,
-    latestDownloads: github.latestDownloads, // the latest version's installer and zip downloads ("Clients updated 2/92")
+    latestDownloads: updatedClients(versions.results, github.latest), // "Clients updated 2/92"; 1.33.1 reads it under this name
     copper: totals.copper || 0,
     raids: history.raids, raidsWeek: history.raidsWeek,
     weekKills: history.weekKills || 0, weekRaids: history.weekRaids || 0, weekNew: history.weekNew || 0, new30: history.new30 || 0,
@@ -3729,7 +3801,7 @@ async function releasesOrLast(env) {
 
 /** Download totals of the app's public releases (installers and zips, not checksums). */
 async function releases() {
-  const out = { downloads: 0, releases: 0, latest: "", latestDate: "", latestDownloads: 0 };
+  const out = { downloads: 0, releases: 0, latest: "", latestDate: "" };
   try {
     for (let page = 1; page <= 5; page++) {
       const response = await fetch(`https://api.github.com/repos/Uzerin/EQOverwatch/releases?per_page=100&page=${page}`,
@@ -3739,13 +3811,10 @@ async function releases() {
       for (const r of list) {
         if (r.draft) continue;
         out.releases++;
-        let count = 0;
-        for (const a of r.assets || []) if (!a.name.endsWith(".sha256")) count += a.download_count || 0;
-        out.downloads += count;
+        for (const a of r.assets || []) if (!a.name.endsWith(".sha256")) out.downloads += a.download_count || 0;
         if (!out.latest && !r.prerelease) {
           out.latest = (r.tag_name || "").replace(/^v/, "");
           out.latestDate = (r.published_at || "").slice(0, 10);
-          out.latestDownloads = count;
         }
       }
       if (list.length < 100) break;
@@ -4420,7 +4489,7 @@ async function errorsReport(request, env) {
   const statements = [env.DB.prepare("DELETE FROM error_reports WHERE last < ?").bind(now - ERROR_KEEP_SECONDS)];
   for (const r of reports) {
     const kind = text(r?.kind, 40), message = text(r?.msg, ERROR_TEXT), req = text(r?.req, 80), detail = text(r?.d, 200);
-    if (!kind || !message) continue;
+    if (!kind || !message || message.includes(OUTDATED_TEXT)) continue; // a version too old to share: expected, not a fault
     const t = Number.isFinite(r?.t) ? Math.min(now, Math.max(now - ERROR_KEEP_SECONDS, Math.floor(r.t))) : now;
     const count = Number.isFinite(r?.n) ? Math.min(1000, Math.max(1, Math.floor(r.n))) : 1;
     statements.push(env.DB.prepare(
