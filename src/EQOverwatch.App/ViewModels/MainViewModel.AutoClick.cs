@@ -176,10 +176,15 @@ public sealed partial class MainViewModel
 
     partial void OnEditionOverlaysChanged() => UpdateArmedOutline();
 
-    partial void RefreshEdition() => SyncAutoClick();
+    partial void RefreshEdition()
+    {
+        SyncAutoClick();
+        RefreshZemChecklist();
+    }
 
     partial void RestoreEdition(AppSettings settings)
     {
+        RestoreZemChecklist(settings);
         AutoClickTimed = settings.AutoClickTimed;
         AutoClickIntervalText = Math.Clamp(settings.AutoClickIntervalSeconds <= 0 ? AutoClickService.DefaultIntervalSeconds : settings.AutoClickIntervalSeconds,
             AutoClickService.MinIntervalSeconds, AutoClickService.MaxIntervalSeconds).ToString("0.0", CultureInfo.CurrentCulture);
@@ -194,6 +199,7 @@ public sealed partial class MainViewModel
 
     partial void SaveEdition(AppSettings settings)
     {
+        SaveZemChecklist(settings);
         settings.AutoClickEnabled = AutoClickEnabled;
         settings.AutoClickTimed = AutoClickTimed;
         settings.AutoClickIntervalSeconds = _pipeline.AutoClick.IntervalSeconds;

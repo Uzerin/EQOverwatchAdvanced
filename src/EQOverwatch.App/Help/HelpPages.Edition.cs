@@ -10,6 +10,11 @@ public static partial class HelpPages
         ### Auto-press on my CH turn
         Advanced… opens the auto-press window. It presses your Complete Heal hotbar key on your turn in a CH chain, only while EverQuest is the window in front; the mouse is never touched. Set the CH key (and an optional assist key), then choose when: on the chat cue with your position tag, or every set number of seconds after your own last Complete Heal. A toggle hotkey turns it on and off from any program, and a red outline shows round the CH Chain overlay while it is on. Check your server's rules on automation before using it.
 
+        # Progress
+        ## Leveling
+        ### ZEM Checklist
+        The kills that are still needed to work out the zones' exp modifiers (the ZEMs on Exp by Level). Pick a server and the level you change to at the Priest of Discord; the list opens on the hot zones of the moment, then the zone that links the others best, then zones without a modifier. Each needs 5 kills at up to 3 mob levels. /con every mob before you kill it: only kills whose level is known count, and not "relatively weak", rare or raid mobs, or kills at the exp cap. Hover over a count to see which mobs are that level. A kill your whole group shares counts once. Tick a zone to leave it out. The list stays the same until the next Game Update, which moves the hot zones; the zones at the bottom are the ones to do again then, as the difference is the hot zone bonus.
+
         # Encounter DPS
         ## Encounter DPS
         ### Reviewing raid boss marks
