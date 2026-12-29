@@ -83,7 +83,7 @@
 import { PHONE_PAGE } from "./phone.js";
 import { ICON_PNG_BASE64 } from "./icon.js";
 import { MOB_EXPANSION, ZONE_EXPANSION } from "./expansions.js";
-import { ZONE_TWINS, isNewerName, levelsSay, splitVisits, twinMobs, zoneForLevel, zoneForRange, zoneTwin } from "./zones.js";
+import { ZONE_TWINS, cleanZone, fightZone, isNewerName, isSafeZone, levelsSay, onlyZoneOf, splitVisits, twinMobs, zoneForLevel, zoneForRange, zoneTwin } from "./zones.js";
 import { buildLootBuckets } from "./buckets.js";
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -464,7 +464,7 @@ async function route(request, env) {
     return itemSearch(env, parts[2].toLowerCase(), url.searchParams.get("q") || "");
   }
 
-  if (parts.length === 3 && method === "GET" && ["stats", "zones", "mobsearch", "mobdrops", "raids", "zonedrops", "newitems", "benchmarks"].includes(parts[1])) {
+  if (parts.length === 3 && method === "GET" && ["stats", "zones", "mobsearch", "mobdrops", "raids", "zonedrops", "newitems", "newmobs", "benchmarks"].includes(parts[1])) {
     const server = parts[2].toLowerCase();
     if (!knownServer(server)) return json({ error: "Bad server." }, 400);
     const p = url.searchParams;
@@ -473,7 +473,8 @@ async function route(request, env) {
     if (parts[1] === "mobsearch") return mobSearch(env, server, p.get("q") || "", p.get("z") || "");
     if (parts[1] === "mobdrops") return mobDrops(env, server, p.get("m") || "", p.get("z") || "");
     if (parts[1] === "zonedrops") return zoneDrops(env, server, p.get("z") || "");
-    if (parts[1] === "newitems") return cachedJson(`newitems3/${server}`, 21600, () => cachedValue(`newitems3-${server}`, 21600, () => newItems(env, server), env));
+    if (parts[1] === "newitems") return cachedJson(`newitems4/${server}`, 600, () => sharedValue(env, `newitems4-${server}`, 3600, () => newItems(env, server), 7 * 86400));
+    if (parts[1] === "newmobs") return cachedJson(`newmobs/${server}`, 600, () => sharedValue(env, `newmobs-${server}`, 3600, () => newMobs(env, server), 7 * 86400));
     if (parts[1] === "benchmarks") return cachedJson(`benchmarks/${server}`, 300, () => phoneBenchmarks(env, server));
     return cachedJson(`raids/${server}`, 300, () => phoneRaids(env, server));
   }
@@ -1190,13 +1191,6 @@ async function unpack(bytes) {
  * Adds an install's kills and drops. A drop is kept only when the same upload has a kill of that mob up to two minutes before it.
  * Events the install already shared (the same mob, item and second) are not added twice, so an overlapping upload is harmless.
  */
-// Zone names some game clients write differently; their drops are counted under the usual name.
-const ZONE_ALIASES = new Map([["the acrylia cavernss", "Acrylia Caverns"], ["the plane of health", "Plane of Health"]]);
-
-function canonicalZone(zone) {
-  return ZONE_ALIASES.get(zone.toLowerCase()) || zone;
-}
-
 /**
  * Zones with an old and a newer version under one name (The Feerrott, Frontier Mountains...): puts one install's rows ({ zone, mob, t })
  * under the version they were in, from the mobs and their shared levels. Apps from 1.32.4 mostly send the right name already.
@@ -1235,22 +1229,35 @@ async function bestZones(env, server, mobs) {
     const top = new Map();
     for (const r of results || []) {
       const k = r.mob.toLowerCase();
+      if (isSafeZone(r.zone)) continue;
       if (!top.has(k) || r.count > top.get(k).count) top.set(k, r);
     }
     for (const [k, r] of top) best.set(k, r.zone);
   }
+
+  for (const mob of mobs) {
+    if (!best.has(mob.toLowerCase()) && onlyZoneOf(mob)) best.set(mob.toLowerCase(), onlyZoneOf(mob));
+  }
   return best;
 }
 
-/** Players and pets reported by the app: their "kills" (a pet or a player dying) are not counted. */
+// ":~ Soandso" is an emote someone typed "slain by" in, not a mob.
+const isEmoteName = (mob) => mob.startsWith(":");
+const isPetName = (mob) => /^\S+[`']s (?:pet|warder)$/i.test(mob);
+
+/**
+ * Players and pets reported by the app: their "kills" (a pet or a player dying) are not counted. Nor are "Soandso`s pet" and
+ * "Soandso`s warder" unless one dropped something, nor names from emotes.
+ */
 async function leaveOutNotMobs(env, server, events) {
   const { results } = await env.DB.prepare("SELECT hash FROM not_mobs WHERE server = ?").bind(server).all();
-  if (!results || results.length === 0) return;
-  const reported = new Set(results.map((r) => r.hash));
+  const reported = new Set((results || []).map((r) => r.hash));
   const dropped = new Set(events.filter((e) => e.kind === 1).map((e) => e.mob.toLowerCase()));
   const skip = new Set();
-  for (const mob of new Set(events.filter((e) => e.kind === 0 && !e.mob.includes(" ")).map((e) => e.mob.toLowerCase()))) {
-    if (!dropped.has(mob) && reported.has(await sha256(mob))) skip.add(mob);
+  for (const mob of new Set(events.filter((e) => e.kind === 0).map((e) => e.mob.toLowerCase()))) {
+    if (isEmoteName(mob) || (!dropped.has(mob) && (isPetName(mob) || (reported.size > 0 && !mob.includes(" ") && reported.has(await sha256(mob)))))) {
+      skip.add(mob);
+    }
   }
 
   if (skip.size === 0) return;
@@ -1356,7 +1363,7 @@ function cleanItem(item) {
 async function ingest(env, server, contributor, file, replace = false) {
   const name = (list, index) => (Number.isInteger(index) && index >= 0 && index < list.length && typeof list[index] === "string"
     ? list[index].trim().slice(0, 120) : null);
-  const zones = (Array.isArray(file.Zones) ? file.Zones : []).map((z) => (typeof z === "string" ? canonicalZone(z.trim()) : z));
+  const zones = (Array.isArray(file.Zones) ? file.Zones : []).map((z) => (typeof z === "string" ? fightZone(z) : z));
   const mobs = Array.isArray(file.Mobs) ? file.Mobs : [];
   const items = Array.isArray(file.Items) ? file.Items : [];
 
@@ -1463,7 +1470,9 @@ async function ingest(env, server, contributor, file, replace = false) {
   const fresh = [];
   for (const e of events) {
     const k = sameKey(e);
-    const list = have.get(k);
+    let list = have.get(k);
+    // shared before without a zone, and since placed by the app: the merge places that row, so it is not added again
+    if (!replace && e.zone !== "" && !(list && list.length > 0)) list = have.get(eventKey({ ...e, zone: "" }));
     if (list && list.length > 0) {
       list.pop();
     } else {
@@ -1685,7 +1694,7 @@ async function levelingUpload(request, env, server, id) {
     ]);
   }
 
-  for (const s of rows) s.z = zoneForLevel(s.z, s.l);
+  for (const s of rows) s.z = zoneForLevel(cleanZone(s.z), s.l);
   // A stretch sent again (1.33.7 sends all of them once more, with their group sizes) can have its zone's other name: it stays under the
   // name it has here instead of being added twice.
   const same = "server = ?1 AND contributor = ?2 AND t = ?9 AND grp = ?5 AND level = ?4 AND kills = ?8 AND ABS(seconds - ?6) < 0.06";
@@ -1847,7 +1856,7 @@ async function tasksUpload(request, env, server, id) {
     && Number.isInteger(r.l) && r.l >= 1 && r.l <= 255 && typeof r.x === "number" && r.x >= 0 && r.x <= 1000
     && Number.isInteger(r.a) && r.a >= 0 && r.a <= 100 && Number.isInteger(r.t) && r.t >= LEVELING_OLDEST && r.t <= now + 86400);
 
-  for (const r of rows) r.z = zoneForLevel(r.z, r.l);
+  for (const r of rows) r.z = zoneForLevel(cleanZone(r.z), r.l);
   const insert = env.DB.prepare(
     "INSERT OR IGNORE INTO task_rewards (server, contributor, task, zone, level, xp, aa, t) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   for (let i = 0; i < rows.length; i += 50) {
@@ -1994,6 +2003,18 @@ const LEGENDS_SERVERS = new Set(["erudin", "freeport", "halas", "neriak", "oggok
 const MOBS_CACHE_SECONDS = 6 * 3600;
 const REGEN_KILLS = 80; // the newest kills of each mob used for its regen
 
+/** One level range a mob and zone (a zone and its raid copy have the same name here). */
+function mergeLevels(levels) {
+  const out = new Map();
+  for (const l of levels) {
+    const k = `${l.m.toLowerCase()}|${l.z.toLowerCase()}`;
+    const had = out.get(k);
+    if (had) out.set(k, { ...had, lo: Math.min(had.lo, l.lo), hi: Math.max(had.hi, l.hi), t: had.t ?? l.t });
+    else out.set(k, l);
+  }
+  return [...out.values()];
+}
+
 /** Adds an install's kills (new ones) and replaces its /con level ranges and resist counts. Once a day per server. */
 async function mobsUpload(request, env, server, id) {
   const key = request.headers.get("X-Install-Key") || "";
@@ -2044,9 +2065,10 @@ async function mobsUpload(request, env, server, id) {
   const earlier = await env.DB.prepare("SELECT DISTINCT mob FROM mob_kills WHERE contributor = ?").bind(id).all();
   const killedNames = new Set(kills.map((k) => k.m.toLowerCase()).concat((earlier.results || []).map((r) => String(r.mob).toLowerCase())));
   const mobName = (m) => killedNames.has(m.toLowerCase());
-  const levels = file.levels.filter((l) => l && text(l.m) && text(l.z) && Number.isInteger(l.lo) && Number.isInteger(l.hi)
+  const levels = mergeLevels(file.levels.filter((l) => l && text(l.m) && text(l.z) && Number.isInteger(l.lo) && Number.isInteger(l.hi)
     && l.lo >= 1 && l.hi <= 255 && l.lo <= l.hi && mobName(l.m))
-    .flatMap((l) => zoneForRange(l.z, l.m, l.lo, l.hi).map((part) => ({ ...l, ...part })));
+    .flatMap((l) => zoneForRange(cleanZone(l.z), l.m, l.lo, l.hi).map((part) => ({ ...l, ...part }))));
+  for (const k of kills) if (k.z) k.z = fightZone(k.z) || null;
   const placed = kills.filter((k) => k.z).map((k) => ({ kill: k, zone: k.z, mob: k.m, t: k.t }));
   await splitTwinZones(env, placed);
   for (const p of placed) p.kill.z = p.zone;
@@ -2418,7 +2440,7 @@ async function platUpload(request, env, server, id) {
 
   const rows = [];
   for (const z of zones) {
-    const name = z && typeof z.z === "string" ? z.z.trim() : "";
+    const name = z && typeof z.z === "string" ? cleanZone(z.z) : "";
     const rate = z && Number.isInteger(z.r) ? z.r : -1;
     const hours = z && typeof z.h === "number" ? z.h : -1;
     if (name.length === 0 || name.length > 64 || rate < 0 || rate > 100000 || hours < 0.5 || hours > 24) continue;
@@ -2917,6 +2939,7 @@ async function rankingUpload(request, env, server, id) {
   }
 
   const block = await blockedMobs(env);
+  for (const k of file.kills) if (k && typeof k.z === "string") k.z = cleanZone(k.z);
   const kills = file.kills.filter((k) =>
     k && NAME.test(k.n) && typeof k.c === "string" && k.c.length >= 1 && k.c.length <= 24
     && typeof k.m === "string" && k.m.length > 0 && k.m.length <= 64 && typeof k.z === "string" && k.z.length <= 64
@@ -3869,13 +3892,20 @@ async function cachedValue(name, seconds, make, env) {
 /**
  * A heavy value worked out once for every data center (the cache above is per data center, so each one worked it out on its own,
  * and those reads kept the database busy enough for other requests to fail): kept in KV until it is the given age.
+ * With <keep> (seconds), the last good value is used when working it out fails (a busy database), up to that age.
  */
-async function sharedValue(env, name, seconds, make) {
+async function sharedValue(env, name, seconds, make, keep = 0) {
   const now = Math.floor(Date.now() / 1000);
   const stored = await env.FILES.get(`value/${name}`, "json").catch(() => null);
   if (stored && typeof stored.at === "number" && now - stored.at < seconds) return stored.value;
-  const value = await make();
-  await env.FILES.put(`value/${name}`, JSON.stringify({ at: now, value }), { expirationTtl: Math.max(60, seconds * 2) }).catch(() => {});
+  let value;
+  try {
+    value = await make();
+  } catch (e) {
+    if (stored && typeof stored.at === "number" && now - stored.at < keep) return stored.value;
+    throw e;
+  }
+  await env.FILES.put(`value/${name}`, JSON.stringify({ at: now, value }), { expirationTtl: Math.max(60, seconds * 2, keep) }).catch(() => {});
   return value;
 }
 
@@ -4060,14 +4090,37 @@ async function zoneDrops(env, server, zone) {
   return json({ rows: results || [] }, 200, { "Cache-Control": "public, max-age=600" });
 }
 
-/** Items first dropped on these servers in the last 7 days (newest first), with where. Worked out from the shared drops. */
+/**
+ * When each counted row of totals was first seen: one step in events_by_key per row. (Grouping the events themselves read every event of the
+ * servers, millions of rows for a pooled table.)
+ */
+const FIRST_SEEN = "(SELECT e.t FROM events e WHERE e.server = t.server AND e.kind = t.kind AND e.zone = t.zone AND e.mob = t.mob AND e.item = t.item " +
+  "AND e.contributor NOT IN (SELECT id FROM installs WHERE blocked = 1) ORDER BY e.t LIMIT 1)";
+
+/**
+ * The 20 items whose first drop on these servers is the most recent (by the time in game, newest first), with where. An item was first seen no
+ * later than the oldest last_seen of its rows, so only the 300 items with the newest one are looked up.
+ */
 async function newItems(env, server) {
-  const set = server === POOLED || server === RANDOM_POOL ? countedSet(server) : [server];
-  const since = Math.floor(Date.now() / 1000) - 7 * 86400;
-  const blocked = "SELECT id FROM installs WHERE blocked = 1";
+  const set = countedSet(server);
   const { results } = await env.DB.prepare(
-    `SELECT item AS i, MIN(t) AS t, zone AS z, mob AS m FROM events WHERE server IN ${inList(set)} AND kind = 1 AND item <> '' ` +
-    `AND contributor NOT IN (${blocked}) GROUP BY item HAVING MIN(t) >= ? ORDER BY t DESC LIMIT 10`).bind(...set, since).all();
+    `WITH c AS (SELECT item FROM totals WHERE server IN ${inList(set)} AND kind = 1 GROUP BY item ORDER BY MIN(last_seen) DESC LIMIT 300) ` +
+    `SELECT i, MIN(f) AS t, z, m FROM (SELECT t.item AS i, t.zone AS z, t.mob AS m, ${FIRST_SEEN} AS f FROM totals t ` +
+    `WHERE t.server IN ${inList(set)} AND t.kind = 1 AND ${REAL_ZONE} AND t.item IN (SELECT item FROM c)) ` +
+    "WHERE f > 0 GROUP BY i ORDER BY MIN(f) DESC LIMIT 20").bind(...set, ...set).all();
+  return { rows: results || [] };
+}
+
+// Old app versions took a monk stance for a zone.
+const REAL_ZONE = "t.zone NOT LIKE '%stance adequately'";
+
+/** The 20 mobs whose first kill on these servers is the most recent (newest first), pets left out; a name in two zones is two mobs, as in the search. */
+async function newMobs(env, server) {
+  const set = countedSet(server);
+  const { results } = await env.DB.prepare(
+    `SELECT m, z, MIN(f) AS t FROM (SELECT t.mob AS m, t.zone AS z, ${FIRST_SEEN} AS f FROM totals t ` +
+    `WHERE t.server IN ${inList(set)} AND t.kind = 0 AND t.item = '' AND t.zone <> '' AND ${REAL_ZONE} AND t.mob NOT LIKE '%\`s pet' AND t.mob NOT LIKE '%\`s warder') ` +
+    "WHERE f > 0 GROUP BY m, z ORDER BY MIN(f) DESC LIMIT 20").bind(...set).all();
   return { rows: results || [] };
 }
 
