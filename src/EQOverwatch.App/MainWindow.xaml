@@ -1214,7 +1214,7 @@
                             </DataGrid>
                             <StackPanel Grid.Row="2" Margin="0,8,0,0">
                                 <CheckBox Content="Learned boss timers" IsChecked="{Binding LearnedBossTimers}"
-                                          ToolTip="Counts down to each boss ability from your past kills (median time between casts and of the first cast). A boss needs 2 logged kills; your own rules above win for the same spell."/>
+                                          ToolTip="Raid bosses only: counts down to each boss ability from your past kills (median time between casts and of the first cast). A boss needs 2 logged kills; your own rules above win for the same spell."/>
                                 <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap" Text="{Binding LearnedBossStatus}"/>
                             </StackPanel>
                         </Grid>
@@ -4277,12 +4277,8 @@
                                         <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" HorizontalAlignment="Left">
                                             <StackPanel Orientation="Horizontal" Margin="0,4">
                                                 <TextBlock Text="Zone" Width="300" Padding="32,0,0,0" FontWeight="SemiBold" Opacity="0.7"/>
-                                                <ItemsControl ItemsSource="{Binding ZemColumns}">
-                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate><TextBlock Text="{Binding Mode=OneWay}" Width="78" FontWeight="SemiBold" Opacity="0.7"/></DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
+                                                <TextBlock Text="Kills" Width="90" FontWeight="SemiBold" Opacity="0.7"/>
+                                                <TextBlock Text="Mob Levels Killed" Width="220" FontWeight="SemiBold" Opacity="0.7"/>
                                             </StackPanel>
                                         </Border>
                                         <ItemsControl ItemsSource="{Binding ZemZones}">
@@ -4304,23 +4300,16 @@
                                                                     </Run.Style>
                                                                 </Run>
                                                             </TextBlock>
-                                                            <ItemsControl ItemsSource="{Binding Cells}" VerticalAlignment="Center">
-                                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                                <ItemsControl.ItemTemplate>
-                                                                    <DataTemplate>
-                                                                        <TextBlock Text="{Binding Text, Mode=OneWay}" Width="78" ToolTip="{Binding Tip}">
-                                                                            <TextBlock.Style>
-                                                                                <Style TargetType="TextBlock">
-                                                                                    <Style.Triggers>
-                                                                                        <DataTrigger Binding="{Binding Needed}" Value="False"><Setter Property="Opacity" Value="0.45"/></DataTrigger>
-                                                                                        <DataTrigger Binding="{Binding Done}" Value="True"><Setter Property="Foreground" Value="#4ADE80"/></DataTrigger>
-                                                                                    </Style.Triggers>
-                                                                                </Style>
-                                                                            </TextBlock.Style>
-                                                                        </TextBlock>
-                                                                    </DataTemplate>
-                                                                </ItemsControl.ItemTemplate>
-                                                            </ItemsControl>
+                                                            <TextBlock Text="{Binding Kills, Mode=OneWay}" Width="90" VerticalAlignment="Center" ToolTip="{Binding Tip}">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsDone}" Value="True"><Setter Property="Foreground" Value="#4ADE80"/></DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <TextBlock Text="{Binding MobLevels, Mode=OneWay}" Width="220" VerticalAlignment="Center"/>
                                                         </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
@@ -4329,7 +4318,7 @@
                                         <TextBlock Style="{StaticResource HintText}" Text="{Binding ZemEmptyText}"/>
                                         <TextBlock FontWeight="SemiBold" Margin="0,10,0,4" Text="After the next Game Update"/>
                                         <TextBlock Opacity="0.7" Text="{Binding ZemAgainText}"/>
-                                        <TextBlock Style="{StaticResource HintText}" Margin="0,12,0,0" Text="/con each mob before you kill it. Hover over a count to see which mobs are that level."/>
+                                        <TextBlock Style="{StaticResource HintText}" Margin="0,12,0,0" Text="/con each mob before you kill it. Any mob level counts, but some should be the same as in other zones. Hover over a count to see the mobs near your level."/>
                                     </StackPanel>
                                 </ScrollViewer>
                             </TabItem>

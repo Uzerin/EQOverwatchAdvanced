@@ -13,6 +13,10 @@ public sealed class ZemListSettings
     public string Server { get; set; } = string.Empty;
     public int Level { get; set; }
     public int Since { get; set; }
+
+    /// <summary><see cref="Experience.ZemChecklist.PicksVersion"/> when the zones were picked with everyone's mobs and kills at hand.</summary>
+    public int Picks { get; set; }
+
     public List<ZemZoneSettings> Zones { get; set; } = new();
 }
 

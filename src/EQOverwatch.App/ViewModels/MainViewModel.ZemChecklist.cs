@@ -10,22 +10,21 @@ using EQOverwatch.Core.Tlp;
 
 namespace EQOverwatch.App.ViewModels;
 
-/// <summary>Kills of one mob level in a zone: "2 / 5", or a dash where none are needed.</summary>
-public sealed record ZemCellView(string Text, bool Done, bool Needed, string? Tip);
-
 /// <summary>A zone on the ZEM Checklist.</summary>
 public sealed class ZemZoneView : ObservableObject
 {
     private readonly Action<bool> _skip;
     private readonly bool _skipped;
 
-    public ZemZoneView(string zone, bool hot, bool done, bool skipped, IReadOnlyList<ZemCellView> cells, Action<bool> skip)
+    public ZemZoneView(string zone, bool hot, bool done, bool skipped, string kills, string mobLevels, string? tip, Action<bool> skip)
     {
         Zone = zone;
         IsHot = hot;
         IsDone = done;
         _skipped = skipped;
-        Cells = cells;
+        Kills = kills;
+        MobLevels = mobLevels;
+        Tip = tip;
         _skip = skip;
     }
 
@@ -33,7 +32,15 @@ public sealed class ZemZoneView : ObservableObject
     public bool IsHot { get; }
     public bool IsDone { get; }
     public bool CanSkip => !IsDone;
-    public IReadOnlyList<ZemCellView> Cells { get; }
+
+    /// <summary>"7 / 20".</summary>
+    public string Kills { get; }
+
+    /// <summary>The mob levels killed there: "36, 37, 41".</summary>
+    public string MobLevels { get; }
+
+    /// <summary>The mobs there that count, with their levels.</summary>
+    public string? Tip { get; }
 
     /// <summary>All its kills are in, or it was checked off by hand.</summary>
     public bool IsChecked
@@ -50,8 +57,9 @@ public sealed partial class MainViewModel
 
     private List<ZemListSettings> _zemLists = new();
     private DateTime _nextZemRefresh = DateTime.MinValue;
-    private (long, int, string?, int, int) _zemShown;
+    private (long, int, string?, int, int, bool, bool) _zemShown;
     private bool _zemShowing;
+    private (int Level, DateTime At, Dictionary<string, int> Kills)? _zemKillsNear;
     private (string Server, string? Name) _zemCharacter = (string.Empty, null);
 
     public ObservableCollection<string> ZemServers { get; } = new();
@@ -75,9 +83,6 @@ public sealed partial class MainViewModel
 
     [ObservableProperty]
     private string _zemAgainText = string.Empty;
-
-    [ObservableProperty]
-    private IReadOnlyList<string> _zemColumns = Array.Empty<string>();
 
     [ObservableProperty]
     private IReadOnlyList<ZemZoneView> _zemZones = Array.Empty<ZemZoneView>();
@@ -127,7 +132,7 @@ public sealed partial class MainViewModel
         }
 
         ShowZemHint();
-        var state = (_pipeline.MobExperience.DaysVersion, _expWorked.GetHashCode(), SelectedZemServer, SelectedZemLevel, AllHotSightings().Count);
+        var state = (_pipeline.MobExperience.DaysVersion, _expWorked.GetHashCode(), SelectedZemServer, SelectedZemLevel, AllHotSightings().Count, SharedMobs() is not null, _pooledLeveling is not null);
         if (state != _zemShown)
         {
             ShowZemChecklist();
@@ -157,19 +162,22 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>The levels the Priest of Discord changes you to: 5, 10, 15 and so on to the server's cap.</summary>
+    /// <summary>Fills the levels the Priest of Discord offers on the server, and picks the one nearest below your own.</summary>
     private void FillZemLevels(string server, bool pick)
     {
-        List<int> levels = Enumerable.Range(1, LevelCapOf(server) / 5).Select(i => i * 5).ToList();
+        IReadOnlyList<int> levels = ZemChecklist.PriestLevels(LevelCapOf(server));
         int keep = SelectedZemLevel;
         if (!levels.SequenceEqual(ZemLevels))
         {
             ZemLevels.Clear();
-            levels.ForEach(ZemLevels.Add);
+            foreach (int level in levels)
+            {
+                ZemLevels.Add(level);
+            }
         }
 
         int own = LevelingCharacter(server) is { } character ? _pipeline.Roster.GetLevel(character, server) : 0;
-        SelectedZemLevel = !pick && levels.Contains(keep) ? keep : levels.LastOrDefault(l => l <= own) is > 0 and int near ? near : levels.LastOrDefault();
+        SelectedZemLevel = !pick && levels.Contains(keep) ? keep : levels.LastOrDefault(l => l <= own) is > 0 and int near ? near : own > 0 ? levels[0] : levels[^1];
     }
 
     /// <summary>Asks for the level change while none of your characters in the game is at the level: names the one whose kills count most here.</summary>
@@ -187,7 +195,7 @@ public sealed partial class MainViewModel
         int level = character is null ? 0 : _pipeline.Roster.GetLevel(character, server);
         if (level > 0 && level != SelectedZemLevel)
         {
-            ZemHint = $"{character} is level {level.ToString(CultureInfo.CurrentCulture)}. Change to {SelectedZemLevel.ToString(CultureInfo.CurrentCulture)} at the Priest of Discord, then type /who once.";
+            ZemHint = $"{character} is level {level.ToString(CultureInfo.CurrentCulture)}. Change to {SelectedZemLevel.ToString(CultureInfo.CurrentCulture)} at the Priest of Discord.";
         }
     }
 
@@ -198,7 +206,6 @@ public sealed partial class MainViewModel
         if (SelectedZemServer is not { } server || SelectedZemLevel is not (> 0 and int level))
         {
             ZemZones = Array.Empty<ZemZoneView>();
-            ZemColumns = Array.Empty<string>();
             ZemProgress = ZemAgainText = string.Empty;
             ZemEmptyText = "Add a log first.";
             return;
@@ -222,49 +229,33 @@ public sealed partial class MainViewModel
         Dictionary<string, Dictionary<string, (int Lo, int Hi)>> mobs = ZemMobs(low, high);
         ZemListSettings list = ZemListFor(server, level, since, days, today, mobs, kills);
 
-        List<int> columns = list.Zones.SelectMany(z => z.MobLevels).Distinct().Order().ToList();
-        List<string> names = columns.Select(c => "Mob " + c.ToString(culture)).ToList();
-        if (!names.SequenceEqual(ZemColumns))
-        {
-            ZemColumns = names;
-        }
-
         int done = 0, all = 0;
         ZemZones = list.Zones.Select(z =>
         {
-            int finished = 0;
-            var cells = columns.Select(mob =>
-            {
-                if (!z.MobLevels.Contains(mob))
-                {
-                    return new ZemCellView("—", false, false, null);
-                }
-
-                int have = Math.Min(ZemChecklist.Kills, kills.GetValueOrDefault((z.Zone.ToLowerInvariant(), z.Hot ? ZoneHeat.Hot : ZoneHeat.Normal, mob)));
-                bool full = have >= ZemChecklist.Kills;
-                finished += full ? 1 : 0;
-                List<string> which = (mobs.GetValueOrDefault(z.Zone)?.Where(m => m.Value.Lo <= mob && m.Value.Hi >= mob).Select(m => m.Key) ?? Array.Empty<string>())
-                    .Order(StringComparer.OrdinalIgnoreCase).ToList();
-                string? tip = which.Count == 0 ? null : string.Join("\n", which.Take(15)) + (which.Count > 15 ? $"\nand {which.Count - 15} more" : string.Empty);
-                return new ZemCellView((full ? "✓ " : string.Empty) + $"{have.ToString(culture)} / {ZemChecklist.Kills.ToString(culture)}", full, true, tip);
-            }).ToList();
+            (int count, IReadOnlyList<int> levels) = ZemChecklist.InZone(kills, z.Zone, z.Hot);
+            bool full = count >= ZemChecklist.Kills;
             if (!z.Skipped)
             {
-                done += finished;
-                all += z.MobLevels.Count;
+                done += full ? 1 : 0;
+                all++;
             }
 
-            return new ZemZoneView(z.Zone, z.Hot, finished == z.MobLevels.Count, z.Skipped, cells, on =>
+            List<string> which = (mobs.GetValueOrDefault(z.Zone) ?? new()).OrderBy(m => m.Value.Lo).ThenBy(m => m.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(m => $"{m.Key} ({m.Value.Lo.ToString(culture)}{(m.Value.Hi > m.Value.Lo ? "–" + m.Value.Hi.ToString(culture) : string.Empty)})").ToList();
+            string? tip = which.Count == 0 ? null : string.Join("\n", which.Take(25)) + (which.Count > 25 ? $"\nand {which.Count - 25} more" : string.Empty);
+            string shown = (full ? "✓ " : string.Empty) + $"{Math.Min(count, ZemChecklist.Kills).ToString(culture)} / {ZemChecklist.Kills.ToString(culture)}";
+            string killed = levels.Count == 0 ? "—" : string.Join(", ", levels.Select(l => l.ToString(culture)));
+            return new ZemZoneView(z.Zone, z.Hot, full, z.Skipped, shown, killed, tip, on =>
             {
                 z.Skipped = on;
                 RequestSave();
                 ShowZemChecklist();
             });
         }).ToList();
-        ZemProgress = all == 0 ? string.Empty : $"{done.ToString(culture)} of {all.ToString(culture)} done";
+        ZemProgress = all == 0 ? string.Empty : $"{done.ToString(culture)} of {all.ToString(culture)} {(all == 1 ? "zone" : "zones")} done";
         List<string> again = list.Zones.Where(z => z is { Again: true, Skipped: false }).Select(z => z.Zone).ToList();
         ZemAgainText = again.Count == 0 ? string.Empty
-            : (again.Count == 1 ? again[0] : string.Join(", ", again.Take(again.Count - 1)) + " and " + again[^1]) + " again, same mob levels";
+            : (again.Count == 1 ? again[0] : string.Join(", ", again.Take(again.Count - 1)) + " and " + again[^1]) + " again";
         ZemEmptyText = list.Zones.Count == 0 ? $"No open zone with enough known mobs near level {level.ToString(culture)} yet." : string.Empty;
     }
 
@@ -279,8 +270,10 @@ public sealed partial class MainViewModel
         Core.Maps.ZoneDirectory zones = LevelingZones();
         bool named = zones.All.Any(); // EQ's zone list was found: a name that isn't on it is no zone
         bool IsOpen(string zone) => zones.ByName(zone) is { Count: > 0 } infos ? open is null || infos.Any(z => open.Contains(z.Expansion)) : !named;
+        Dictionary<string, int> killsNear = LevelingKillsNear(level);
         List<ZemCandidate> Candidates() => mobs.Where(z => IsOpen(z.Key)).Select(z => new ZemCandidate(z.Key, days.On(server, z.Key, today),
-            z.Value.SelectMany(m => Enumerable.Range(m.Value.Lo, m.Value.Hi - m.Value.Lo + 1)).GroupBy(l => l).ToDictionary(g => g.Key, g => g.Count()))).ToList();
+            z.Value.SelectMany(m => Enumerable.Range(m.Value.Lo, m.Value.Hi - m.Value.Lo + 1)).GroupBy(l => l).ToDictionary(g => g.Key, g => g.Count()),
+            z.Value.Count, killsNear.GetValueOrDefault(z.Key))).ToList();
 
         if (!IsExpFresh && list is { Zones.Count: > 0 })
         {
@@ -288,9 +281,17 @@ public sealed partial class MainViewModel
         }
 
         // The list stays as it was made until the next game update, or until other hot zones are seen.
-        List<ZemZoneSettings> plan = ZemChecklist.Plan(level, Candidates(), _expFit, kills);
+        bool loaded = (!UseSharedMobStats || SharedMobs() is not null) && (!UseSharedLeveling || _pooledLeveling is not null);
+        if (list is { Zones.Count: > 0 } && list.Since == since && !loaded)
+        {
+            return list; // everyone's mobs and kills are still on their way
+        }
+
+        HashSet<string> begun = (list is not null && list.Since == since ? list.Zones : new()).Where(z => !z.Hot && ZemChecklist.InZone(kills, z.Zone, false).Kills > 0)
+            .Select(z => z.Zone).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<ZemZoneSettings> plan = ZemChecklist.Plan(level, Candidates(), _expFit, kills, begun);
         static IEnumerable<string> Hot(IEnumerable<ZemZoneSettings> zones) => zones.Where(z => z.Hot).Select(z => z.Zone).Order(StringComparer.OrdinalIgnoreCase);
-        if (list is { Zones.Count: > 0 } && list.Since == since && Hot(list.Zones).SequenceEqual(Hot(plan), StringComparer.OrdinalIgnoreCase))
+        if (list is { Zones.Count: > 0 } && list.Since == since && list.Picks == ZemChecklist.PicksVersion && Hot(list.Zones).SequenceEqual(Hot(plan), StringComparer.OrdinalIgnoreCase))
         {
             return list;
         }
@@ -306,6 +307,7 @@ public sealed partial class MainViewModel
         }
 
         list.Since = since;
+        list.Picks = loaded ? ZemChecklist.PicksVersion : 0;
         list.Zones = plan;
         if (plan.Count > 0)
         {
@@ -315,14 +317,29 @@ public sealed partial class MainViewModel
         return list;
     }
 
-    /// <summary>The normal mobs of every zone near a level (no rare, raid or weak ones), from your /cons and everyone's.</summary>
+    /// <summary>Everyone's kills per zone in the level bands around a level.</summary>
+    private Dictionary<string, int> LevelingKillsNear(int level)
+    {
+        if (_zemKillsNear is { } known && known.Level == level && known.At == _pooledLevelingAt)
+        {
+            return known.Kills;
+        }
+
+        int band = LevelingRanking.BandOf(level), next = LevelingRanking.BandOf(level + 1);
+        Dictionary<string, int> kills = PooledLevelingRows().Where(r => r.Band == band || r.Band == next).GroupBy(r => r.Zone, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.Kills), StringComparer.OrdinalIgnoreCase);
+        _zemKillsNear = (level, _pooledLevelingAt, kills);
+        return kills;
+    }
+
+    /// <summary>The normal mobs of every zone near a level (no named, rare, raid or weak ones), from your /cons and everyone's.</summary>
     private Dictionary<string, Dictionary<string, (int Lo, int Hi)>> ZemMobs(int low, int high)
     {
         const int Widest = 6; // a mob seen over more levels than this is more than one mob
         var found = new Dictionary<string, Dictionary<string, (int Lo, int Hi)>>(StringComparer.OrdinalIgnoreCase);
         void Add(string? zone, string mob, int lo, int hi)
         {
-            if (zone is not { Length: > 0 } || IsPlayerOrPet(mob))
+            if (zone is not { Length: > 0 } || Core.Firsts.ServerFirstRules.IsNamed(mob) || IsPlayerOrPet(mob))
             {
                 return;
             }

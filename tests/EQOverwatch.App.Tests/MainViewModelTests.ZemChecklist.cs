@@ -6,7 +6,7 @@ namespace EQOverwatch.App.Tests;
 
 public partial class MainViewModelTests
 {
-    private static ZemCandidate Candidate(string zone, ZoneHeat heat, params int[] levels) => new(zone, heat, levels.ToDictionary(l => l, _ => 2));
+    private static ZemCandidate Candidate(string zone, ZoneHeat heat, params int[] levels) => new(zone, heat, levels.ToDictionary(l => l, _ => 2), 8, 0);
 
     [Fact]
     public void The_checklist_puts_hot_zones_first_then_the_linking_zone_and_favors_shared_mob_levels()
@@ -39,6 +39,49 @@ public partial class MainViewModelTests
         Assert.Contains(82, link);
         Assert.All(plan, z => Assert.NotEmpty(z.MobLevels.Intersect(link)));
         Assert.All(plan, z => Assert.All(z.MobLevels, m => Assert.True(plan.Count(o => o.MobLevels.Contains(m)) > 1)));
+    }
+
+    [Fact]
+    public void A_zone_with_few_mobs_is_only_picked_while_hot_or_when_players_level_there()
+    {
+        ZemCandidate Few(string zone, ZoneHeat heat, int kills) => Candidate(zone, heat, 36, 37, 41) with { Kinds = 2, Kills = kills };
+        var candidates = new[] { Few("Test Bare", ZoneHeat.Normal, 99), Few("Test Hot", ZoneHeat.Hot, 0), Few("Test Busy", ZoneHeat.Normal, 100), Candidate("Test Full", ZoneHeat.Normal, 36, 37, 41) };
+        var none = new Dictionary<(string, ZoneHeat, int), int>();
+        Assert.Equal(new[] { "Test Hot", "Test Busy", "Test Full" }, ZemChecklist.Plan(40, candidates, ZoneModifiers.None, none).Select(z => z.Zone));
+
+        // A busy zone that shares fewer mob levels compares worse than a quieter one that shares them all.
+        var wide = new[] { 36, 37, 38, 39, 40, 41, 42, 43 };
+        var overlap = new[] { Candidate("Test Link", ZoneHeat.Normal, wide) with { Kills = 1300 }, Candidate("Test High", ZoneHeat.Normal, 39, 40, 41, 42, 43) with { Kills = 900 }, Candidate("Test Wide", ZoneHeat.Normal, wide) with { Kills = 500 } };
+        Assert.Equal(new[] { "Test Link", "Test Wide", "Test High" }, ZemChecklist.Plan(40, overlap, ZoneModifiers.None, none).Select(z => z.Zone));
+
+        // The busiest come first, but a zone that was begun keeps its place.
+        var many = Enumerable.Range(1, 6).Select(i => Candidate("Test " + i, ZoneHeat.Normal, 36, 37, 41) with { Kills = i * 100 }).ToArray();
+        Assert.Equal(new[] { "Test 6", "Test 5", "Test 4", "Test 3" }, ZemChecklist.Plan(40, many, ZoneModifiers.None, none).Select(z => z.Zone));
+        Assert.Equal(new[] { "Test 6", "Test 1", "Test 5", "Test 4" },
+            ZemChecklist.Plan(40, many, ZoneModifiers.None, none, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "test 1", "Test Bare" }).Select(z => z.Zone));
+    }
+
+    [Theory]
+    [InlineData(120, new[] { 40, 50, 55, 60, 65, 70, 75, 80, 85 })] // Vaniki's own answer, 2026-12-30
+    [InlineData(60, new[] { 40, 50, 55, 60 })]
+    [InlineData(50, new[] { 40, 50 })]
+    [InlineData(40, new[] { 40 })]
+    [InlineData(35, new[] { 35 })]
+    public void Only_the_levels_the_priest_offers_are_listed(int cap, int[] levels) => Assert.Equal(levels, ZemChecklist.PriestLevels(cap));
+
+    [Fact]
+    public void A_zone_counts_all_its_kills_whatever_the_mob_level()
+    {
+        var kills = new Dictionary<(string, ZoneHeat, int), int>
+        {
+            [("test hot", ZoneHeat.Hot, 55)] = 1, [("test hot", ZoneHeat.Hot, 41)] = 3, [("test hot", ZoneHeat.Hot, 34)] = 6,
+            [("test hot", ZoneHeat.Normal, 40)] = 9, [("test other", ZoneHeat.Hot, 40)] = 9,
+        };
+        (int count, IReadOnlyList<int> levels) = ZemChecklist.InZone(kills, "Test Hot", hot: true);
+        Assert.Equal(10, count);
+        Assert.Equal(ZemChecklist.Kills, count);
+        Assert.Equal(new[] { 34, 41, 55 }, levels);
+        Assert.Equal(0, ZemChecklist.InZone(kills, "Test Cold", hot: false).Kills);
     }
 
     [Fact]
