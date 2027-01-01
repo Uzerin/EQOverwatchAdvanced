@@ -93,6 +93,10 @@ uploads when you close it, and does both every hour while you play. Server First
 
 ## Changelog
 
+### 1.34.8
+- Another member confirms the leaders of a new DKP guild
+- Renamed guild ranks keep their DKP role
+
 ### 1.34.7
 - Added an Earns DKP checkbox for each character on the Guild DKP Members tab
 - The guild leader and officers can delete a winning bid before the item is awarded

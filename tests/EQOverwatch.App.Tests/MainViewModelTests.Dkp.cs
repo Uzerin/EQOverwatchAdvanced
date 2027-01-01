@@ -297,4 +297,90 @@ public partial class MainViewModelTests
         await d.RefreshGuildCommand.ExecuteAsync(null);
         Assert.StartsWith(title.Replace("8:00 PM", DkpNow.ToString("t", System.Globalization.CultureInfo.CurrentCulture)), Assert.Single(notices));
     }
+
+    private static DkpLeaderChange DkpAsk(bool isNew, string to, bool can, string said = "", string[]? no = null, int n = 3) =>
+        new(isNew, n, "Oldboss", false, to, "Offone", no ?? Array.Empty<string>(), can, said);
+
+    [Fact]
+    public async Task Members_confirm_who_leads_a_new_guild()
+    {
+        DkpMember[] others = { DkpOne("Bossman", "leader", rank: "King"), DkpOne("Offtwo", "officer"), DkpOne("Offone", "officer"), DkpOne("Ticker", "raid") };
+        (Harness h, FakeDkp service) = DkpHarness("member", others);
+        using (h)
+        {
+            DkpViewModel d = h.Vm.Dkp;
+            DkpLeaderChange? change = DkpAsk(true, "Bossman", true);
+            service.State = _ => DkpGuildState("member", others) with { Change = change };
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Equal("Is this right for Test Guild?", d.ConfirmTitle);
+            Assert.Equal(new[] { "Bossman", "Offone, Offtwo", "Ticker" }, d.ConfirmLines.Select(l => l.Names));
+            Assert.Equal("Another member has to confirm this. Ticks and bidding start after that.", d.ConfirmProgress);
+            Assert.True(d.CanSayYes && d.CanSayNo && !d.CanStopChange && !d.CanPretendConfirm);
+            Assert.Empty(d.LeaderChangeText);
+            change = null;
+            await d.SayYesCommand.ExecuteAsync(null);
+            Assert.Equal(("g1/confirm", "{\"ok\":true,\"n\":3}"), (service.Posts[^1].Path, service.Posts[^1].Body));
+            Assert.Empty(d.ConfirmTitle);
+            Assert.False(d.CanSayYes || d.CanSayNo);
+        }
+    }
+
+    [Fact]
+    public async Task The_leader_cannot_confirm_and_hears_what_is_wrong()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("leader");
+        using (h)
+        {
+            DkpViewModel d = h.Vm.Dkp;
+            var ranks = new[] { new DkpRankAsk("Officer", "Council", 2, "officer") };
+            service.State = _ => DkpGuildState("leader") is var s ? s with { Change = DkpAsk(true, "Stackprime", false, no: new[] { "Offone" }), Settings = s.Settings! with { Asks = ranks } } : s;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.False(d.CanSayYes || d.CanSayNo);
+            Assert.Contains("Not right, says Offone.", d.ConfirmProgress);
+            Assert.Equal("2 members of the rank Officer are Council now. Is Council the same rank with a new name? Officer may act as Officer; until you answer, Council acts as Member.", Assert.Single(d.RankAsks).Text);
+            await d.SameRankCommand.ExecuteAsync(d.RankAsks[0]);
+            Assert.Equal(("g1/rank", "{\"name\":\"Council\",\"same\":true}"), (service.Posts[^1].Path, service.Posts[^1].Body));
+        }
+    }
+
+    [Fact]
+    public async Task An_officer_names_the_new_leader()
+    {
+        DkpMember[] others = { DkpOne("Oldboss", "leader", rank: "Member") with { Joined = true }, DkpOne("Newboss", "member", rank: "Leader") with { Joined = true }, DkpOne("Stranger", "member") };
+        foreach (string role in new[] { "officer", "member" })
+        {
+            (Harness h, FakeDkp service) = DkpHarness(role, others);
+            using (h)
+            {
+                DkpViewModel d = h.Vm.Dkp;
+                service.State = _ => DkpGuildState(role, others) is var s ? s with { Change = DkpAsk(false, string.Empty, false), Members = s.Members!.Select(m => m.IsMine ? m with { Rank = "Officer" } : m).ToList() } : s;
+                await d.RefreshGuildCommand.ExecuteAsync(null);
+                Assert.Empty(d.ConfirmTitle);
+                Assert.Equal(role == "officer", d.LeaderChangeText.Length > 0);
+                Assert.Equal(role == "officer" ? new[] { "Newboss", "Oldboss", "Stackprime" } : Array.Empty<string>(), d.NewLeaderChoices);
+                if (role == "officer")
+                {
+                    Assert.Equal("Newboss", d.NewLeader);
+                    await d.NameLeaderCommand.ExecuteAsync(null);
+                    Assert.Equal(("g1/newleader", "{\"name\":\"Newboss\"}"), (service.Posts[^1].Path, service.Posts[^1].Body));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Any_rank_names_work_when_creating_a_guild()
+    {
+        (Harness h, _) = DkpHarness("member");
+        using (h)
+        {
+            DkpDump(h, "Test Guild_vaniki", DkpNow, null, DkpDumpLine("Stackprime", "No One"), DkpDumpLine("Offone", "Officer"), DkpDumpLine("Offtwo", "Officer"), DkpDumpLine("Capone", "Raid Leader"), DkpDumpLine("Otherone", "Guild Leader"));
+            DkpViewModel d = h.Vm.Dkp;
+            d.ReadDumpChoices();
+            Assert.Equal("Stackprime", d.CreateAs);
+            Assert.Equal(new[] { ("Officer", 2, "Officer"), ("Raid Leader", 1, "Raid Leader"), ("Guild Leader", 1, "Member") }, d.CreateRanks.Select(r => (r.Rank, r.Members, r.Role)));
+        }
+    }
+
+    private static string DkpDumpLine(string name, string rank) => string.Join("\t", new[] { name, "60", "Warrior", rank, "", "12/23/26", "", "", "", "off", "off", "0", "", "", "" });
 }

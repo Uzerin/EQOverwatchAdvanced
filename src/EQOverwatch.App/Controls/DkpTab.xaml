@@ -77,9 +77,17 @@
                     <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" Text="In the guild window turn on Show Offline and Show All Possible, turn off Hide Alts, and click Dump. Then create the guild from that dump."/>
                     <ComboBox ItemsSource="{Binding DumpChoices}" DisplayMemberPath="Label" SelectedItem="{Binding SelectedDump}" Margin="0,0,0,8"/>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Text="Guild leader" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBlock Text="I am the guild leader on" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <ComboBox MinWidth="140" ItemsSource="{Binding CreateCharacters}" SelectedItem="{Binding CreateAs}"/>
                     </StackPanel>
+                    <DataGrid ItemsSource="{Binding CreateRanks}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalAlignment="Left" MaxHeight="300" Margin="0,0,0,6">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Rank" Binding="{Binding Rank, Mode=OneWay}" IsReadOnly="True" Width="Auto"/>
+                            <DataGridTextColumn Header="Members" Binding="{Binding Members, Mode=OneWay}" IsReadOnly="True" Width="Auto" ElementStyle="{StaticResource Num}"/>
+                            <DataGridTemplateColumn Header="May Act As" Width="Auto"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox Width="130" ItemsSource="{Binding Choices}" SelectedItem="{Binding Role, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" Text="Another member has to confirm you, the officers and the raid leaders before ticks and bidding start."/>
                     <CheckBox Content="Test guild" IsChecked="{Binding CreateTest}" Margin="0,0,0,8" ToolTip="A practice copy with made-up raiders. Nothing in it counts, and you can delete it any time."/>
                     <StackPanel Orientation="Horizontal"><Button Content="Create Guild" Command="{Binding CreateCommand}" Margin="0,0,8,0"/></StackPanel>
                 </StackPanel>
@@ -101,20 +109,50 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <Border DockPanel.Dock="Top" Visibility="{Binding IsOfficer, Converter={StaticResource BoolToVisibility}}">
-            <Border>
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource Card}">
-                        <Setter Property="Visibility" Value="Visible"/>
-                        <Style.Triggers><DataTrigger Binding="{Binding LeaderChangeText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <StackPanel>
-                    <TextBlock Text="{Binding LeaderChangeText}" TextWrapping="Wrap" MaxWidth="900" Foreground="#FFB454" Margin="0,0,0,8"/>
-                    <StackPanel Orientation="Horizontal"><Button Content="Stop It" Command="{Binding StopLeaderChangeCommand}" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}"/><Button Content="Skip the Wait" Command="{Binding SkipWaitCommand}" Style="{StaticResource SecondaryButton}" Visibility="{Binding IsTest, Converter={StaticResource BoolToVisibility}}"/></StackPanel>
-                </StackPanel>
-            </Border>
+        <Border DockPanel.Dock="Top">
+            <Border.Style>
+                <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                    <Style.Triggers><DataTrigger Binding="{Binding ConfirmTitle}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel>
+                <TextBlock Text="{Binding ConfirmTitle}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <ItemsControl ItemsSource="{Binding ConfirmLines}" Margin="0,0,0,4">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4"><TextBlock Width="150" Style="{StaticResource Hint}" Text="{Binding Label}"/><TextBlock Text="{Binding Names}" TextWrapping="Wrap" MaxWidth="750"/></StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding ConfirmProgress}" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" Foreground="#FFB454" Margin="0,0,0,8"/>
+                <StackPanel Orientation="Horizontal"><Button Content="Yes, Confirm" Command="{Binding SayYesCommand}" Margin="0,0,8,0" Visibility="{Binding CanSayYes, Converter={StaticResource BoolToVisibility}}"/><Button Content="Not Right" Command="{Binding SayNoCommand}" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}" Visibility="{Binding CanSayNo, Converter={StaticResource BoolToVisibility}}"/><Button Content="Stop It" Command="{Binding StopLeaderChangeCommand}" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}" Visibility="{Binding CanStopChange, Converter={StaticResource BoolToVisibility}}"/><Button Content="Pretend a Member Confirms" Command="{Binding PretendConfirmCommand}" Style="{StaticResource SecondaryButton}" Visibility="{Binding CanPretendConfirm, Converter={StaticResource BoolToVisibility}}"/></StackPanel>
+            </StackPanel>
         </Border>
+
+        <Border DockPanel.Dock="Top">
+            <Border.Style>
+                <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                    <Style.Triggers><DataTrigger Binding="{Binding LeaderChangeText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel>
+                <TextBlock Text="{Binding LeaderChangeText}" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" Foreground="#FFB454" Margin="0,0,0,8"/>
+                <StackPanel Orientation="Horizontal"><ComboBox MinWidth="160" ItemsSource="{Binding NewLeaderChoices}" SelectedItem="{Binding NewLeader}" Margin="0,0,8,0" ToolTip="Members who joined with the invite code."/><Button Content="Name Guild Leader" Command="{Binding NameLeaderCommand}" Margin="0,0,8,0"/><Button Content="Stop It" Command="{Binding StopLeaderChangeCommand}" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}" Visibility="{Binding CanStopChange, Converter={StaticResource BoolToVisibility}}"/></StackPanel>
+            </StackPanel>
+        </Border>
+
+        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding RankAsks}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxWidth="900" HorizontalAlignment="Left" Foreground="#FFB454" Margin="0,0,0,8"/>
+                            <StackPanel Orientation="Horizontal"><Button Content="Same Rank, New Name" Command="{Binding DataContext.SameRankCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Margin="0,0,8,0"/><Button Content="Different Rank" Command="{Binding DataContext.DifferentRankCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource SecondaryButton}"/></StackPanel>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
         <TabControl SelectedIndex="{Binding InnerTab}" Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}">
             <TabItem Header="Bidding">

@@ -13,7 +13,15 @@ public sealed record DkpSettings(
     [property: JsonPropertyName("values")] IReadOnlyList<DkpValue> Values,
     [property: JsonPropertyName("ranks")] IReadOnlyDictionary<string, string> Ranks,
     [property: JsonPropertyName("leaderRank")] string LeaderRank,
-    [property: JsonPropertyName("bid")] int BidSeconds = 120);
+    [property: JsonPropertyName("bid")] int BidSeconds = 120,
+    [property: JsonPropertyName("asks")] IReadOnlyList<DkpRankAsk>? Asks = null);
+
+/// <summary>A rank that may have been renamed in the game, which the guild leader has to say. Role: what the old one may do.</summary>
+public sealed record DkpRankAsk(
+    [property: JsonPropertyName("old")] string Old,
+    [property: JsonPropertyName("now")] string Now,
+    [property: JsonPropertyName("count")] int Count,
+    [property: JsonPropertyName("role")] string Role);
 
 /// <summary>A character of the guild's roster with its DKP and how many of the ticks its player was there for.</summary>
 public sealed record DkpMember(
@@ -55,12 +63,20 @@ public sealed record DkpItem(
     [property: JsonPropertyName("by")] string By,
     [property: JsonPropertyName("u")] bool Undone);
 
-/// <summary>A leader change from an officer's guild dump that waits until <see cref="At"/>.</summary>
+/// <summary>
+/// What another member has to confirm: who leads a new guild and who may do what (<see cref="IsNew"/>), or a new guild leader. Number: changes with the
+/// question. To: who leads; empty until an officer named the new leader. Said: this player's answer (yes, no or none).
+/// </summary>
 public sealed record DkpLeaderChange(
-    [property: JsonPropertyName("adds")] IReadOnlyList<string> Adds,
-    [property: JsonPropertyName("drops")] IReadOnlyList<string> Drops,
+    [property: JsonPropertyName("new")] bool IsNew,
+    [property: JsonPropertyName("n")] int Number,
+    [property: JsonPropertyName("from")] string From,
+    [property: JsonPropertyName("left")] bool Left,
+    [property: JsonPropertyName("to")] string To,
     [property: JsonPropertyName("who")] string Who,
-    [property: JsonPropertyName("at")] long At);
+    [property: JsonPropertyName("no")] IReadOnlyList<string> No,
+    [property: JsonPropertyName("can")] bool CanConfirm,
+    [property: JsonPropertyName("said")] string Said);
 
 /// <summary>A player waiting to be let in. <see cref="AnotherPc"/>: some of the characters belong to a player who is in already.</summary>
 public sealed record DkpWaiting(

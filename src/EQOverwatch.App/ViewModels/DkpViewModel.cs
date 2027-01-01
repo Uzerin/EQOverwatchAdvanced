@@ -123,6 +123,12 @@ public sealed partial class DkpValueRow : ObservableObject
     private string _minimum = string.Empty;
 }
 
+/// <summary>One line of what a member is asked to confirm.</summary>
+public sealed record DkpConfirmLine(string Label, string Names);
+
+/// <summary>A rank that may have been renamed, for the guild leader to answer.</summary>
+public sealed record DkpRankAskRow(DkpRankAsk Ask, string Text);
+
 public sealed partial class DkpRankRow : ObservableObject
 {
     public static IReadOnlyList<string> Roles { get; } = new[] { "Officer", "Raid Leader", "Member" };
@@ -331,8 +337,42 @@ public sealed partial class DkpViewModel : ObservableObject
         }
     }
 
+    /// <summary>For officers: the leader left or has another rank, and who leads now has to be named.</summary>
     [ObservableProperty]
     private string _leaderChangeText = string.Empty;
+
+    [ObservableProperty]
+    private IReadOnlyList<string> _newLeaderChoices = Array.Empty<string>();
+
+    [ObservableProperty]
+    private string? _newLeader;
+
+    /// <summary>What another member has to confirm; empty when nothing waits.</summary>
+    [ObservableProperty]
+    private string _confirmTitle = string.Empty;
+
+    [ObservableProperty]
+    private IReadOnlyList<DkpConfirmLine> _confirmLines = Array.Empty<DkpConfirmLine>();
+
+    [ObservableProperty]
+    private string _confirmProgress = string.Empty;
+
+    [ObservableProperty]
+    private bool _canSayYes;
+
+    [ObservableProperty]
+    private bool _canSayNo;
+
+    [ObservableProperty]
+    private bool _canStopChange;
+
+    [ObservableProperty]
+    private bool _canPretendConfirm;
+
+    [ObservableProperty]
+    private IReadOnlyList<DkpRankAskRow> _rankAsks = Array.Empty<DkpRankAskRow>();
+
+    private (string Guild, int Number, int No) _toldNo;
 
     [ObservableProperty]
     private string _inviteCode = string.Empty;
@@ -389,6 +429,9 @@ public sealed partial class DkpViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _createTest;
+
+    /// <summary>What each rank of the chosen dump may do; the leader sets it before creating the guild.</summary>
+    public ObservableCollection<DkpRankRow> CreateRanks { get; } = new();
 
     // ---- settings
 
@@ -470,7 +513,8 @@ public sealed partial class DkpViewModel : ObservableObject
         SelectedMember = null;
         _filling = false;
         IsActive = IsLeader = CanRaid = IsOfficer = IsTest = false;
-        RoleText = TickText = LeaderChangeText = InviteCode = string.Empty;
+        RoleText = TickText = InviteCode = string.Empty;
+        ShowChange();
         ShowInviteCode = false;
         Members = Array.Empty<DkpMemberRow>();
         Ticks = Array.Empty<DkpTickRow>();
@@ -713,9 +757,6 @@ public sealed partial class DkpViewModel : ObservableObject
             w.HappensAt > 0 ? $"An officer approved this. It happens {When(w.HappensAt)}, or when a second officer approves."
             : w.AnotherPc ? "Already joined on another PC. Approving gives this PC the same access, so ask them first."
             : w.MoreCharacters ? "More characters of a player who has joined." : string.Empty)).ToList();
-        LeaderChangeText = state.Change is { } change
-            ? $"{change.Who}'s guild dump shows a new guild leader: {(change.Adds.Count > 0 ? string.Join(", ", change.Adds) : "none")}{(change.Drops.Count > 0 ? $" instead of {string.Join(", ", change.Drops)}" : string.Empty)}. It happens {When(change.At)}, or as soon as a second officer's dump agrees."
-            : string.Empty;
         InviteCode = state.Code;
         OwnRows = mine.Select(m => OwnRow(m, mine)).ToList();
         UnlinkedAlts = all.Where(m => m.IsAlt && m.Main.Length == 0 && m.State == "here").Select(m => new DkpFixRow(m.Name, m.Rank, m.Note, "Its note names no main, or more than one")).ToList();
@@ -791,7 +832,51 @@ public sealed partial class DkpViewModel : ObservableObject
         IsOfficer = IsActive && role is "leader" or "officer";
         CanRaid = IsActive && role is "leader" or "officer" or "raid";
         RoleText = !IsActive ? string.Empty : role switch { "leader" => "Guild leader", "officer" => "Officer", "raid" => "Raid leader", _ => "Member" };
+        ShowChange();
     }
+
+    /// <summary>The cards above the tabs: what members confirm, naming a new leader, and ranks that may have been renamed.</summary>
+    private void ShowChange()
+    {
+        DkpLeaderChange? change = IsActive ? _state?.Change : null;
+        IReadOnlyList<DkpMember> all = _state?.Members ?? Array.Empty<DkpMember>();
+        bool named = change is { To.Length: > 0 };
+        string Names(string role) => string.Join(", ", all.Where(m => m.Role == role && m.State == "here").Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal)) is { Length: > 0 } names ? names : "Nobody";
+
+        ConfirmTitle = !named ? string.Empty : change!.IsNew ? $"Is this right for {_state!.Name}?" : $"Is {change.To} your new guild leader?";
+        ConfirmLines = !named ? Array.Empty<DkpConfirmLine>()
+            : change!.IsNew ? new[] { new DkpConfirmLine("Guild leader", change.To), new DkpConfirmLine("Officers", Names("officer")), new DkpConfirmLine("Raid leaders", Names("raid")) }
+            : new[] { new DkpConfirmLine("Guild leader until now", change.From), new DkpConfirmLine("New guild leader", change.To), new DkpConfirmLine("Named by", change.Who) };
+        ConfirmProgress = !named ? string.Empty
+            : (change!.IsNew ? "Another member has to confirm this. Ticks and bidding start after that." : "Another member has to confirm this.")
+              + (change.No.Count > 0 ? $" Not right, says {string.Join(", ", change.No)}." : string.Empty)
+              + (change.IsNew && IsLeader ? " You can still change what each rank may do on the Settings tab." : string.Empty);
+        CanSayYes = named && change!.CanConfirm && change.Said != "yes";
+        CanSayNo = named && change!.CanConfirm && change.Said != "no";
+        CanStopChange = change is { IsNew: false } && IsOfficer;
+        CanPretendConfirm = IsTest && named;
+
+        LeaderChangeText = change is { IsNew: false } && !named && IsOfficer
+            ? $"{change.Who}'s guild dump shows that {change.From} {(change.Left ? "isn't in the guild any more" : "has another rank now")}. Who is the guild leader now? Another member confirms it."
+            : string.Empty;
+        string? picked = NewLeader;
+        NewLeaderChoices = LeaderChangeText.Length == 0 ? Array.Empty<string>() : all.Where(m => m.Joined && m.State == "here").Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        NewLeader = picked is not null && NewLeaderChoices.Contains(picked) ? picked
+            : all.FirstOrDefault(m => m.Rank == _state?.Settings?.LeaderRank && m.Name != change?.From && NewLeaderChoices.Contains(m.Name))?.Name;
+
+        RankAsks = !IsLeader ? Array.Empty<DkpRankAskRow>() : (_state?.Settings?.Asks ?? Array.Empty<DkpRankAsk>()).Select(a => new DkpRankAskRow(a,
+            $"{a.Count} {(a.Count == 1 ? "member" : "members")} of the rank {a.Old} {(a.Count == 1 ? "is" : "are")} {a.Now} now. Is {a.Now} the same rank with a new name? {a.Old} may act as {RoleLabel(a.Role)}; until you answer, {a.Now} acts as Member.")).ToList();
+
+        if (change is { IsNew: true } && IsLeader && change.No.Count > 0 && _toldNo != (_state!.Id, change.Number, change.No.Count))
+        {
+            _toldNo = (_state.Id, change.Number, change.No.Count);
+            _host.Notify("The guild's leaders aren't right", $"{string.Join(", ", change.No)} said so on the DKP tab. Check what each rank may do on its Settings tab.");
+        }
+    }
+
+    private static string RoleLabel(string role) => role switch { "officer" => "Officer", "raid" => "Raid Leader", _ => "Member" };
+
+    private static string RoleKey(string label) => label switch { "Officer" => "officer", "Raid Leader" => "raid", _ => "member" };
 
     private void ShowSettings(DkpState state)
     {
@@ -799,18 +884,19 @@ public sealed partial class DkpViewModel : ObservableObject
         ShareAlts = s.Share;
         Interval = s.Interval.ToString(CultureInfo.CurrentCulture);
         BidTime = TimeText(s.BidSeconds > 0 ? s.BidSeconds : 120);
-        LeaderRankText = $"{s.LeaderRank} is the guild leader's rank. Only an officer's guild dump can change who leads.";
+        string leader = state.Members!.FirstOrDefault(m => m.Role == "leader")?.Name ?? string.Empty;
+        LeaderRankText = $"{leader} is the guild leader. When an officer's guild dump shows another one, an officer names the new leader and another member confirms.";
         Values.Clear();
         foreach (DkpValue v in s.Values)
         {
             Values.Add(new DkpValueRow { Number = v.Expansion, Starts = v.From == 0 ? string.Empty : DateTimeOffset.FromUnixTimeSeconds(v.From).LocalDateTime.ToString("d", CultureInfo.CurrentCulture), Dkp = v.Dkp?.ToString("0.##", CultureInfo.CurrentCulture) ?? string.Empty, Minimum = v.Minimum?.ToString("0.##", CultureInfo.CurrentCulture) ?? string.Empty });
         }
 
-        ILookup<string, DkpMember> byRank = state.Members!.Where(m => m.State == "here").ToLookup(m => m.Rank);
+        ILookup<string, DkpMember> byRank = state.Members!.Where(m => m.State == "here" && m.Role != "leader").ToLookup(m => m.Rank);
         Ranks.Clear();
-        foreach ((string rank, string role) in s.Ranks.OrderBy(r => RoleOrder(r.Value)).ThenBy(r => r.Key, StringComparer.Ordinal))
+        foreach ((string rank, string role) in s.Ranks.Where(r => byRank.Contains(r.Key)).OrderBy(r => RoleOrder(r.Value)).ThenBy(r => r.Key, StringComparer.Ordinal))
         {
-            Ranks.Add(new DkpRankRow { Rank = rank, Members = byRank[rank].Count(), Role = role switch { "officer" => "Officer", "raid" => "Raid Leader", _ => "Member" } });
+            Ranks.Add(new DkpRankRow { Rank = rank, Members = byRank[rank].Count(), Role = RoleLabel(role) });
         }
     }
 
@@ -1119,10 +1205,14 @@ public sealed partial class DkpViewModel : ObservableObject
             _host.Speak("Raid tick due. Make a raid dump.");
         }
 
-        if (_state?.Change is { } change && IsOfficer && mine && _warnedFor != change.At)
+        if (_state?.Change is { IsNew: false } change && mine && (change.To.Length == 0 ? IsOfficer : CanSayYes && change.Said.Length == 0) && _warnedFor != change.Number)
         {
-            _warnedFor = change.At;
+            _warnedFor = change.Number;
             _host.Speak("A guild leader change is waiting on the DKP tab.");
+        }
+        else if (_state is { Change: null })
+        {
+            _warnedFor = 0;
         }
     }
 
@@ -1266,6 +1356,21 @@ public sealed partial class DkpViewModel : ObservableObject
     private Task StopLeaderChange() => Act("stopchange", new { }, "The leader change was stopped.");
 
     [RelayCommand]
+    private Task NameLeader() => NewLeader is { } name ? Act("newleader", new { name }, $"Another member has to confirm {name}.") : Problem("Pick who leads the guild now. They have to join with the invite code first.");
+
+    [RelayCommand]
+    private Task SayYes() => _state?.Change is { } change ? Act("confirm", new { ok = true, n = change.Number }, "Confirmed.") : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task SayNo() => _state?.Change is { } change ? Act("confirm", new { ok = false, n = change.Number }, "Everyone in the guild's DKP can see that you said this isn't right.") : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task SameRank(DkpRankAskRow? row) => row is null ? Task.CompletedTask : Act("rank", new { name = row.Ask.Now, same = true }, $"{row.Ask.Now} acts as {RoleLabel(row.Ask.Role)}.");
+
+    [RelayCommand]
+    private Task DifferentRank(DkpRankAskRow? row) => row is null ? Task.CompletedTask : Act("rank", new { name = row.Ask.Now, same = false }, $"{row.Ask.Now} isn't {row.Ask.Old}. Its role is on the Settings tab.");
+
+    [RelayCommand]
     private void CopyInviteCode()
     {
         if (InviteCode.Length == 8)
@@ -1330,7 +1435,7 @@ public sealed partial class DkpViewModel : ObservableObject
             values.Add(new DkpValue(row.Number, from, dkp, minimum));
         }
 
-        return Act("settings", new { share = ShareAlts, interval, bid, values, ranks = Ranks.ToDictionary(r => r.Rank, r => r.Role switch { "Officer" => "officer", "Raid Leader" => "raid", _ => "member" }) }, "Settings saved.");
+        return Act("settings", new { share = ShareAlts, interval, bid, values, ranks = Ranks.ToDictionary(r => r.Rank, r => RoleKey(r.Role)) }, "Settings saved.");
     }
 
     /// <summary>Adds the next expansion to the tick values.</summary>
@@ -1379,7 +1484,7 @@ public sealed partial class DkpViewModel : ObservableObject
         : Problem("You need a second character of yours in the test guild.");
 
     [RelayCommand]
-    private Task SkipWait() => Act("skipwait", new { }, "The 24 hours are over.");
+    private Task PretendConfirm() => Act("pretendconfirm", new { }, "A made-up member confirmed.");
 
     [RelayCommand]
     private Task DeleteGuild() => SelectedGuild is { } row && _host.Confirm("Delete this guild's DKP?", $"Deletes {row.Label} for everyone: every balance, tick, item and its history. This can't be undone.")
@@ -1521,14 +1626,37 @@ public sealed partial class DkpViewModel : ObservableObject
         {
             CreateCharacters = Array.Empty<string>();
             CreateAs = null;
+            CreateRanks.Clear();
             return;
         }
 
         var own = _host.Characters().Where(c => c.Server.Equals(value.Server, StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<GuildDumpRow> mine = value.Rows.Where(r => own.Contains(r.Member.Name)).OrderByDescending(r => LooksLikeLeader(r.Member.Rank)).ThenBy(r => r.Member.Name, StringComparer.Ordinal).ToList();
         CreateCharacters = mine.Select(r => r.Member.Name).ToList();
+        CreateRanks.Clear(); // another guild: start from the guesses
+        CreateAs = null;
         CreateAs = CreateCharacters.FirstOrDefault();
     }
+
+    partial void OnCreateAsChanged(string? value)
+    {
+        if (value is null || SelectedDump is not { } dump)
+        {
+            return;
+        }
+
+        // Any names will do; the usual ones only fill in the first choice.
+        Dictionary<string, string> chosen = CreateRanks.ToDictionary(r => r.Rank, r => r.Role);
+        CreateRanks.Clear();
+        foreach (var rank in dump.Rows.Where(r => r.Member.Name != value).GroupBy(r => r.Member.Rank)
+                     .Select(g => new DkpRankRow { Rank = g.Key, Members = g.Count(), Role = chosen.TryGetValue(g.Key, out string? role) ? role : Guess(g.Key) })
+                     .OrderBy(r => RoleOrder(RoleKey(r.Role))).ThenBy(r => r.Rank, StringComparer.Ordinal))
+        {
+            CreateRanks.Add(rank);
+        }
+    }
+
+    private static string Guess(string rank) => rank.Contains("raid lead", StringComparison.OrdinalIgnoreCase) ? "Raid Leader" : rank.Contains("officer", StringComparison.OrdinalIgnoreCase) ? "Officer" : "Member";
 
     private static bool LooksLikeLeader(string rank) => rank.Contains("leader", StringComparison.OrdinalIgnoreCase) && !rank.Contains("raid", StringComparison.OrdinalIgnoreCase);
 
@@ -1538,11 +1666,6 @@ public sealed partial class DkpViewModel : ObservableObject
         if (SelectedDump is not { } dump || dump.Rows.FirstOrDefault(r => r.Member.Name == CreateAs) is not { } me)
         {
             return Problem("Make a guild dump in the game first: in the guild window, click Dump.");
-        }
-
-        if (!LooksLikeLeader(me.Member.Rank) && !_host.Confirm("Is this the guild leader?", $"The guild dump says {me.Member.Name} is \"{me.Member.Rank}\". Only the guild leader should create the guild's DKP. Is \"{me.Member.Rank}\" your guild's leader rank?"))
-        {
-            return Task.CompletedTask;
         }
 
         return Work = Try(async client =>
@@ -1565,6 +1688,7 @@ public sealed partial class DkpViewModel : ObservableObject
                 names = CreateCharacters,
                 members = dump.Rows.Select(DkpText.ToSend),
                 test = CreateTest,
+                ranks = CreateRanks.ToDictionary(r => r.Rank, r => RoleKey(r.Role)),
                 values = DkpText.DefaultValues(dump.Server, DateOnly.FromDateTime(_host.Now())),
             });
             guild.Id = a.GetProperty("id").GetString()!;
@@ -1572,7 +1696,7 @@ public sealed partial class DkpViewModel : ObservableObject
             Added(guild);
             await ReadStateAsync(client, guild);
             string problem = a.GetProperty("problem").GetString() ?? string.Empty;
-            Tell(problem.Length > 0 ? problem : "Guild created. Check what each rank may do on the Settings tab, then give out the invite code.", problem.Length > 0);
+            Tell(problem.Length > 0 ? problem : guild.IsTest ? "Test guild created. A made-up member confirmed its leaders." : "Guild created. Give out the invite code on the Settings tab: another member has to confirm the leaders before ticks and bidding start.", problem.Length > 0);
         });
     }
 }

@@ -24,7 +24,7 @@ public static partial class HelpPages
         Raid ticks, balances, attendance, items won and history for your whole guild. It works with all sharing turned off and never uses your sharing ID; names, ranks, public notes and DKP are kept on the Overwatch service and only members the guild leader approved can see them.
 
         ### Setting up a guild
-        The guild leader makes a guild dump (in the guild window: Show Offline and Show All Possible on, Hide Alts off, then Dump), clicks Create Guild, sets on the Settings tab what each rank may do and what a tick is worth in each expansion, and gives out the invite code. Old balances can be pasted or opened from a CSV file under Import balances.
+        The guild leader makes a guild dump (in the guild window: Show Offline and Show All Possible on, Hide Alts off, then Dump), picks their own character as the guild leader, sets which ranks may act as officers and raid leaders (any rank names work), and clicks Create Guild. The Settings tab has the invite code and what a tick is worth in each expansion. Ticks, items won and bidding start once another member confirmed the guild leader, the officers and the raid leaders on the DKP tab. Not Right tells everyone that something is wrong; the guild leader can change what each rank may do on the Settings tab. The leader's own alts can't confirm. Old balances can be pasted or opened from a CSV file under Import balances.
 
         ### Joining
         Type the invite code once, keep the characters you want ticked and click Ask to Join. The guild leader approves you once for all of them. Acting as picks the character whose rank decides what you can do.
@@ -59,10 +59,13 @@ public static partial class HelpPages
         DKP belongs to one guild: in a new guild everyone starts at 0. Someone who leaves and comes back to the same guild still has their DKP there.
 
         ### A new guild leader
-        Only an officer's guild dump can change who leads. The new leader must have joined. It happens after 24 hours, or at once when a second officer's dump agrees, and officers can stop it. The invite code is new afterwards.
+        When an officer's guild dump shows that the guild leader left or has another rank, an officer names the new guild leader on the DKP tab, and another member confirms. The new leader must have joined. Until then the old one still leads, and the guild leader or an officer can stop it. The invite code is new afterwards.
+
+        ### Renamed guild ranks
+        When a rank was renamed in the game, the next complete guild dump shows it, and the rank keeps what it may do. If it isn't clear, for example with only one or two members, the guild leader is asked whether it is the same rank; until then it acts as Member.
 
         ### Trying it out
-        Tick Test guild before you click Create Guild: a practice copy with made-up raiders that never counts. Use Acting as to try each role, Pretend Leader Change and Skip the Wait for a new leader, and Delete Guild DKP when you are done.
+        Tick Test guild before you click Create Guild: a practice copy with made-up raiders that never counts. Use Acting as to try each role, Pretend Leader Change and Pretend a Member Confirms for a new leader, and Delete Guild DKP when you are done.
 
         # Encounter DPS
         ## Encounter DPS
