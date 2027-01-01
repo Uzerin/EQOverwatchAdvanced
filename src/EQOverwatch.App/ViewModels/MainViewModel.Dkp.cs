@@ -25,6 +25,8 @@ public sealed partial class MainViewModel
         Copy = text => _clipboard.SetText(text),
         Speak = text => _pipeline.Triggers.PublishAudio(DkpVoice, "Guild DKP", string.Empty, text, DateTime.UtcNow),
         Save = SaveUnlessRestoring,
+        ItemNames = () => _lootBuckets.Buckets.SelectMany(b => b.Items.Concat(b.Mobs.SelectMany(m => m.Items.Concat(m.Common))))
+            .Concat(_pipeline.Drops.ItemNames()).Concat(_pipeline.Loot.Entries.Select(e => e.Item)),
         Notify = (title, text) => LiveNoticeRequested?.Invoke(new NoticeInfo(title, text), false),
         Raids = server =>
         {
@@ -49,6 +51,11 @@ public sealed partial class MainViewModel
     private void RefreshDkp()
     {
         Dkp.SetVisible(SelectedMainTab == RaidTab && SelectedRaidTab == DkpRaidTab);
+        while (_pipeline.DkpChat.Lines.TryDequeue(out DkpChatLine line))
+        {
+            Dkp.OnChatLine(line);
+        }
+
         Dkp.OnTimer();
     }
 

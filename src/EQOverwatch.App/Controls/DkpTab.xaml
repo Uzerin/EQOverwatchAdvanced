@@ -1,6 +1,7 @@
 <UserControl x:Class="EQOverwatch.App.Controls.DkpTab"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:EQOverwatch.App.Controls">
     <UserControl.Resources>
         <Style x:Key="Num" TargetType="TextBlock">
             <Setter Property="HorizontalAlignment" Value="Right"/>
@@ -116,6 +117,21 @@
         </Border>
 
         <TabControl SelectedIndex="{Binding InnerTab}" Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}">
+            <TabItem Header="Bidding">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                    <StackPanel Margin="6" HorizontalAlignment="Left">
+                        <ctl:DkpBidding Margin="0,0,0,8"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,14" Text="Nothing is up for bids." Visibility="{Binding HasNoBids, Converter={StaticResource BoolToVisibility}}"/>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,14" MaxWidth="800" HorizontalAlignment="Left" Visibility="{Binding CanRaid, Converter={StaticResource BoolToVisibility}}" Text="Link the loot in raid chat and it shows up here and over the game. Check the names, click Approve, then paste the line in raid chat: that opens the bidding for everyone. When the time is up, click Award and hand out the item."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <CheckBox Content="Show the bid window over the game" IsChecked="{Binding ShowBidWindow}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                            <CheckBox Content="Say &quot;Bidding is open&quot;" IsChecked="{Binding SayBidding}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                            <Button Content="Open Bid Window" Command="{Binding OpenBidWindowCommand}" Style="{StaticResource SecondaryButton}"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}" MaxWidth="800" HorizontalAlignment="Left"><Run FontWeight="SemiBold" Text="Linking your alts: "/><Run Text="mark each alt as ALT in the guild window and put your main character's name anywhere in its public note. Any other text is fine. Then make a new guild dump. If you can't change your note, ask an officer."/></TextBlock>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Header="Members">
                 <DockPanel Margin="6">
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
@@ -269,15 +285,17 @@
                             </StackPanel>
                             <CheckBox Content="Alts share their main's DKP" IsChecked="{Binding ShareAlts}" Margin="0,0,0,10" ToolTip="On: a player has one balance and earns each tick once. Off: every character earns and spends its own."/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><TextBlock Text="Remind officers of the next tick after" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBox Width="55" Text="{Binding Interval, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"/><TextBlock Text="minutes (0: never)" VerticalAlignment="Center" Margin="6,0,0,0"/></StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><TextBlock Text="Usual bid time" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBox Width="80" Text="{Binding BidTime, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" ToolTip="Like 2 min or 90 s. Raid leaders can change it for each item."/></StackPanel>
                             <WrapPanel>
                                 <StackPanel Margin="0,0,40,12">
-                                    <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="DKP per tick"/>
-                                    <TextBlock Style="{StaticResource Hint}" MaxWidth="380" HorizontalAlignment="Left" Margin="0,0,0,6" Text="A new value starts by itself on the expansion's day. Leave the DKP empty to keep the one before."/>
+                                    <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="DKP per tick and minimum bid"/>
+                                    <TextBlock Style="{StaticResource Hint}" MaxWidth="380" HorizontalAlignment="Left" Margin="0,0,0,6" Text="A new value starts by itself on the expansion's day. Leave a box empty to keep the one before. A sole bidder pays the minimum bid (1 until you set one)."/>
                                     <DataGrid ItemsSource="{Binding Values}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalAlignment="Left" MaxHeight="360">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="Expansion" Binding="{Binding Expansion, Mode=OneWay}" IsReadOnly="True" Width="Auto"/>
                                             <DataGridTemplateColumn Header="Starts" Width="Auto"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBox Width="110" Text="{Binding Starts, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                                             <DataGridTemplateColumn Header="DKP" Width="Auto"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBox Width="64" Text="{Binding Dkp, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                            <DataGridTemplateColumn Header="Minimum Bid" Width="Auto"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBox Width="64" Text="{Binding Minimum, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                                         </DataGrid.Columns>
                                     </DataGrid>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0"><Button Content="Add Expansion" Command="{Binding AddExpansionCommand}" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}"/></StackPanel>

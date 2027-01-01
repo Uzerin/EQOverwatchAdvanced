@@ -35,6 +35,9 @@ public sealed class DkpHost
 
     /// <summary>Your characters on that server that are in a raid now: since when, and who else is in it as far as the log tells.</summary>
     public Func<string, IReadOnlyList<DkpRaid>> Raids { get; init; } = _ => Array.Empty<DkpRaid>();
+
+    /// <summary>Every item name Overwatch knows.</summary>
+    public Func<IEnumerable<string>> ItemNames { get; init; } = () => Array.Empty<string>();
 }
 
 public sealed record DkpRaid(string Character, DateTime? Joined, IReadOnlyCollection<string> Members);
@@ -97,6 +100,9 @@ public sealed partial class DkpValueRow : ObservableObject
 
     [ObservableProperty]
     private string _dkp = string.Empty;
+
+    [ObservableProperty]
+    private string _minimum = string.Empty;
 }
 
 public sealed partial class DkpRankRow : ObservableObject
@@ -131,7 +137,7 @@ public sealed partial class DkpViewModel : ObservableObject
     private static readonly TimeSpan NewTick = TimeSpan.FromHours(1);
 
     /// <summary>The History tab's place among the DKP tabs.</summary>
-    public const int HistoryTab = 4;
+    public const int HistoryTab = 5;
     private static readonly TimeSpan SameDump = TimeSpan.FromMinutes(2);
     private readonly DkpHost _host;
     private readonly List<DkpGuildSetting> _joined = new();
@@ -328,6 +334,9 @@ public sealed partial class DkpViewModel : ObservableObject
     [ObservableProperty]
     private string _interval = "60";
 
+    [ObservableProperty]
+    private string _bidTime = "2 min";
+
     public ObservableCollection<DkpValueRow> Values { get; } = new();
 
     public ObservableCollection<DkpRankRow> Ranks { get; } = new();
@@ -371,6 +380,9 @@ public sealed partial class DkpViewModel : ObservableObject
         _joined.AddRange((settings.DkpGuilds ?? new()).Where(g => g.Id.Length > 0 && g.Key.Length > 0));
         _done.Clear();
         _done.UnionWith(settings.DkpDoneDumps ?? new());
+        ShowBidWindow = settings.DkpBidWindow;
+        SayBidding = settings.DkpBidVoice;
+        (BidWindowLeft, BidWindowTop) = (settings.DkpBidLeft, settings.DkpBidTop);
         ShowGuilds(settings.DkpGuild);
     }
 
@@ -378,6 +390,9 @@ public sealed partial class DkpViewModel : ObservableObject
     {
         settings.DkpGuilds = _joined.Count == 0 ? null : _joined.ToList();
         settings.DkpGuild = SelectedGuild?.Guild.Id;
+        settings.DkpBidWindow = ShowBidWindow;
+        settings.DkpBidVoice = SayBidding;
+        (settings.DkpBidLeft, settings.DkpBidTop) = (BidWindowLeft, BidWindowTop);
         settings.DkpDoneDumps = _done.Count == 0 ? null : _done.OrderByDescending(Stamp, StringComparer.Ordinal).Take(200).ToList();
     }
 
@@ -452,6 +467,7 @@ public sealed partial class DkpViewModel : ObservableObject
         OwnRows = Array.Empty<DkpOwnRow>();
         UnlinkedAlts = Missing = Array.Empty<DkpFixRow>();
         HistoryTitle = "Pick a member to see their history.";
+        ClearBidding();
         Tell(string.Empty, false);
     }
 
@@ -511,6 +527,10 @@ public sealed partial class DkpViewModel : ObservableObject
         {
             _nextLook = _host.Now() + LookEvery;
             await ReadStateAsync(client, guild);
+            if (IsActive)
+            {
+                await ReadBidsAsync(client, guild);
+            }
         }
     });
 
@@ -613,9 +633,10 @@ public sealed partial class DkpViewModel : ObservableObject
             "delete" => $"Deleted the tick of {tick}",
             "adjust" => $"Correction: {l.Text}",
             "import" => "Balance imported",
+            "bids" => $"Bids for {l.Text}",
             _ => System.Text.RegularExpressions.Regex.Replace(l.Text, @"\{x:(\d{1,2})\}", m => ZoneDirectory.ExpansionName(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))),
         };
-        return new DkpLogRow(l.Id, When(l.Time), l.Names.Count > 0 ? $"{l.Names.Count} characters" : l.Name, l.Change == 0 ? string.Empty : Signed(l.Change), what + (l.Undone ? " (undone)" : string.Empty), l.By, string.Join(", ", l.Names));
+        return new DkpLogRow(l.Id, When(l.Time), l.Kind == "bids" ? l.Names.Count == 1 ? "1 bid" : $"{l.Names.Count} bids" : l.Names.Count > 0 ? $"{l.Names.Count} characters" : l.Name, l.Change == 0 ? string.Empty : Signed(l.Change), what + (l.Undone ? " (undone)" : string.Empty), l.By, string.Join(", ", l.Names));
     }
 
     // ---- showing it
@@ -736,11 +757,12 @@ public sealed partial class DkpViewModel : ObservableObject
         DkpSettings s = state.Settings!;
         ShareAlts = s.Share;
         Interval = s.Interval.ToString(CultureInfo.CurrentCulture);
+        BidTime = TimeText(s.BidSeconds > 0 ? s.BidSeconds : 120);
         LeaderRankText = $"{s.LeaderRank} is the guild leader's rank. Only an officer's guild dump can change who leads.";
         Values.Clear();
         foreach (DkpValue v in s.Values)
         {
-            Values.Add(new DkpValueRow { Number = v.Expansion, Starts = v.From == 0 ? string.Empty : DateTimeOffset.FromUnixTimeSeconds(v.From).LocalDateTime.ToString("d", CultureInfo.CurrentCulture), Dkp = v.Dkp?.ToString("0.##", CultureInfo.CurrentCulture) ?? string.Empty });
+            Values.Add(new DkpValueRow { Number = v.Expansion, Starts = v.From == 0 ? string.Empty : DateTimeOffset.FromUnixTimeSeconds(v.From).LocalDateTime.ToString("d", CultureInfo.CurrentCulture), Dkp = v.Dkp?.ToString("0.##", CultureInfo.CurrentCulture) ?? string.Empty, Minimum = v.Minimum?.ToString("0.##", CultureInfo.CurrentCulture) ?? string.Empty });
         }
 
         ILookup<string, DkpMember> byRank = state.Members!.Where(m => m.State == "here").ToLookup(m => m.Rank);
@@ -1031,6 +1053,8 @@ public sealed partial class DkpViewModel : ObservableObject
             return;
         }
 
+        BiddingTimer(now);
+
         long unix = new DateTimeOffset(now.ToUniversalTime()).ToUnixTimeSeconds();
         long last = _state?.Ticks?.Where(t => !t.Undone).Select(t => t.Time).DefaultIfEmpty(0).Max() ?? 0;
         bool raidGoesOn = last > 0 && unix - last < RaidGoesOn.TotalSeconds;
@@ -1206,6 +1230,11 @@ public sealed partial class DkpViewModel : ObservableObject
             return Problem("The tick interval is a number of minutes (0 for no reminders).");
         }
 
+        if (ReadTime(BidTime) is not { } bid)
+        {
+            return Problem("The bid time is between 30 seconds and 24 hours, like 2 min.");
+        }
+
         var values = new List<DkpValue>();
         foreach (DkpValueRow row in Values)
         {
@@ -1231,10 +1260,21 @@ public sealed partial class DkpViewModel : ObservableObject
                 dkp = number;
             }
 
-            values.Add(new DkpValue(row.Number, from, dkp));
+            double? minimum = null;
+            if (row.Minimum.Trim().Length > 0)
+            {
+                if (!Number(row.Minimum, out double number) || number < 0)
+                {
+                    return Problem($"{row.Expansion}: the minimum bid isn't a number.");
+                }
+
+                minimum = number;
+            }
+
+            values.Add(new DkpValue(row.Number, from, dkp, minimum));
         }
 
-        return Act("settings", new { share = ShareAlts, interval, values, ranks = Ranks.ToDictionary(r => r.Rank, r => r.Role switch { "Officer" => "officer", "Raid Leader" => "raid", _ => "member" }) }, "Settings saved.");
+        return Act("settings", new { share = ShareAlts, interval, bid, values, ranks = Ranks.ToDictionary(r => r.Rank, r => r.Role switch { "Officer" => "officer", "Raid Leader" => "raid", _ => "member" }) }, "Settings saved.");
     }
 
     /// <summary>Adds the next expansion to the tick values.</summary>

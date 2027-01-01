@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace EQOverwatch.Core.Dkp;
 
-/// <summary>What a tick is worth from an expansion's start on; no value keeps the one before it.</summary>
-public sealed record DkpValue([property: JsonPropertyName("x")] int Expansion, [property: JsonPropertyName("f")] long From, [property: JsonPropertyName("d")] double? Dkp);
+/// <summary>What a tick is worth and the lowest bid from an expansion's start on; no value keeps the one before it.</summary>
+public sealed record DkpValue([property: JsonPropertyName("x")] int Expansion, [property: JsonPropertyName("f")] long From, [property: JsonPropertyName("d")] double? Dkp, [property: JsonPropertyName("m")] double? Minimum = null);
 
 /// <summary>What the guild leader has set. Roles: officer, raid (raid leader) or member, by guild rank.</summary>
 public sealed record DkpSettings(
@@ -12,7 +12,8 @@ public sealed record DkpSettings(
     [property: JsonPropertyName("interval")] int Interval,
     [property: JsonPropertyName("values")] IReadOnlyList<DkpValue> Values,
     [property: JsonPropertyName("ranks")] IReadOnlyDictionary<string, string> Ranks,
-    [property: JsonPropertyName("leaderRank")] string LeaderRank);
+    [property: JsonPropertyName("leaderRank")] string LeaderRank,
+    [property: JsonPropertyName("bid")] int BidSeconds = 120);
 
 /// <summary>A character of the guild's roster with its DKP and how many of the ticks its player was there for.</summary>
 public sealed record DkpMember(
@@ -117,6 +118,7 @@ public sealed class DkpGuildSetting
     public string Server { get; set; } = string.Empty;
     public bool IsTest { get; set; }
     public string? ActingAs { get; set; }
+    public string? BidAs { get; set; }
 }
 
 /// <summary>The service said no; the message is meant for the player.</summary>

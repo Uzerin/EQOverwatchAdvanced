@@ -35,11 +35,20 @@ public static partial class HelpPages
         ### Linking alts
         Mark each alt as ALT in the guild window and put your main character's name anywhere in its public note; other text is fine. Then make a new guild dump. The Alts tab shows which of your characters are linked and has a note to copy. The guild leader links the ones whose note names nobody.
 
+        ### Bidding
+        A raid leader, officer or the guild leader links the loot in raid chat. The items show up over the game and on the Bidding tab, only for them: fix a name, split two items that ran together, remove or add one, and change the copies or the bid time. Approve copies a line with a code; pasted in raid chat it opens the bidding. Every raider in the guild hears "Bidding is open" and gets the bid window over the game (both can be turned off on the Bidding tab).
+
+        Pick the character under Bid as, type your bid and click Bid. You have one bid per item and can change it until the time is up; empty the box and click Change to take it back. Nobody can bid more DKP than they have. If your DKP drops below an open bid, the bid is marked and can't win unless you lower it.
+
+        Nobody sees any bids until the time is up, not even the raid leader. Then the raid leader sees who won and for how much, clicks Award and hands out the item. The winner pays one more than the second highest bid, never more than their own; a sole bidder pays the minimum. Of two copies the two highest bidders each get one and pay one more than the highest bid that lost. Equal bids go to the better attendance in 30 days, then in 90 days, then a random roll. Every member then sees all the bids in the History.
+
+        The guild leader sets the usual bid time and the minimum bid of each expansion on the Settings tab.
+
         ### Items Won
         Raid leaders, officers and the guild leader enter who won what and for how much; it comes off the winner's DKP. An item can never cost more than its winner has. The guild leader can undo an item and change DKP with a reason; corrections and deleted ticks can take a player below 0, shown in red.
 
         ### History
-        Every tick with who was in it, item, correction, deleted tick, import and change of settings, and who did it. Every member sees the same list from the first day, and nobody can take anything out of it.
+        Every tick with who was in it, item, all bids on an awarded item, correction, deleted tick, import and change of settings, and who did it. Every member sees the same list from the first day, and nobody can take anything out of it.
 
         ### Another guild
         DKP belongs to one guild: in a new guild everyone starts at 0. Someone who leaves and comes back to the same guild still has their DKP there.

@@ -13,4 +13,14 @@ public sealed partial class AppSettings
 
     /// <summary>Raid dumps already awarded or skipped.</summary>
     public List<string>? DkpDoneDumps { get; set; }
+
+    /// <summary>Show the bid window over the game when bidding opens.</summary>
+    public bool DkpBidWindow { get; set; } = true;
+
+    /// <summary>Say "Bidding is open".</summary>
+    public bool DkpBidVoice { get; set; } = true;
+
+    public double? DkpBidLeft { get; set; }
+
+    public double? DkpBidTop { get; set; }
 }

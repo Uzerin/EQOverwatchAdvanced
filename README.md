@@ -93,6 +93,10 @@ uploads when you close it, and does both every hour while you play. Server First
 
 ## Changelog
 
+### 1.34.6
+- Added DKP bidding: link loot in raid chat, approve it, and raiders bid from a window over the game
+- The welcome window now says Guild DKP and bidding don't need sharing
+
 ### 1.34.5b
 - ZEM Checklist now lists every zone, grouped by level
 - Removed the level selector from the ZEM Checklist
