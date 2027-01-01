@@ -93,6 +93,9 @@ uploads when you close it, and does both every hour while you play. Server First
 
 ## Changelog
 
+### 1.34.9
+- Link All from the loot window now adds every item to the bidding list
+
 ### 1.34.8
 - Another member confirms the leaders of a new DKP guild
 - Renamed guild ranks keep their DKP role

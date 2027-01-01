@@ -224,4 +224,20 @@ public partial class MainViewModelTests
             Assert.Equal((false, true, 12d, 34d), (saved.DkpBidWindow, saved.DkpBidVoice, saved.DkpBidLeft!.Value, saved.DkpBidTop!.Value));
         }
     }
+
+    [Fact]
+    public async Task Link_all_adds_every_item_and_counts_copies_over_its_lines()
+    {
+        BidSetup s = await Bidding("raid");
+        string[] lines = { "Testguard of Piety | Testguard of Piety | Blackout | Shroud of Testing | ", "Shroud of Testing | Spell: Test Recovery | " };
+        foreach (int second in new[] { 0, 30 }) // clicked again later: still the same drops
+        {
+            foreach (string line in lines)
+            {
+                s.D.OnChatLine(new DkpChatLine("Stackprime", "vaniki", "", line, true, DkpNow.AddSeconds(second)));
+            }
+
+            Assert.Equal(new[] { "Testguard of Piety x2", "Blackout x1", "Shroud of Testing x2", "Spell: Test Recovery x1" }, s.D.Listing.Select(r => $"{r.Name} x{r.Copies}"));
+        }
+    }
 }

@@ -2,7 +2,8 @@ namespace EQOverwatch.Core.Dkp;
 
 /// <summary>
 /// The items someone linked in chat. The game logs linked items as their plain names with only a space between them, so they are told apart by
-/// the names Overwatch knows. Names it doesn't know stay together for the raid leader to split.
+/// the names Overwatch knows. Names it doesn't know stay together for the raid leader to split. Link All in the loot window puts " | " between the
+/// names, four to a line: "Blackout | Ring of Testing | ".
 /// </summary>
 public static class LinkedItems
 {
@@ -17,6 +18,15 @@ public static class LinkedItems
     /// </summary>
     public static IReadOnlyList<(string Name, int Copies)> Read(string text, IReadOnlySet<string> known, Func<string, bool>? isPlayer = null)
     {
+        if (IsLinkAll(text))
+        {
+            string[] names = text.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // Damage reports have dividers too: "1. Testraider = 12.3K@45 in 60s | 2. ...".
+            bool items = names.Length > 0 && !names.Any(n => n.Contains('=') || n.Contains('@'))
+                && (names.Any(known.Contains) || names.All(n => char.IsUpper(n[0]) && n[^1] is not ('.' or '!' or '?' or ',') && isPlayer?.Invoke(n) != true));
+            return items ? names.GroupBy(n => n, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList() : Array.Empty<(string, int)>();
+        }
+
         string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length is 0 or > 120)
         {
@@ -67,6 +77,9 @@ public static class LinkedItems
             ? found.GroupBy(n => n, StringComparer.Ordinal).Select(g => (g.Key, g.Count())).ToList()
             : Array.Empty<(string, int)>();
     }
+
+    /// <summary>Whether a line has the dividers of Link All.</summary>
+    public static bool IsLinkAll(string text) => text.Contains(" | ", StringComparison.Ordinal) || text.EndsWith(" |", StringComparison.Ordinal);
 
     /// <summary>Two words or more, written like a name: "White Dragon Helm", not "pull now" or "Inc!".</summary>
     private static bool LooksLikeItem(string name)

@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace EQOverwatch.Core.Dkp;
 
-/// <summary>A chat line bidding cares about: a code that opens bidding, or something one of your characters said (Raid: in raid chat).</summary>
-public readonly record struct DkpChatLine(string Character, string Server, string Code, string Said, bool Raid);
+/// <summary>A chat line bidding cares about: a code that opens bidding, or something one of your characters said (Raid: in raid chat; At: when it was read).</summary>
+public readonly record struct DkpChatLine(string Character, string Server, string Code, string Said, bool Raid, DateTime At = default);
 
 /// <summary>Picks those lines out of every log (on the pipeline's thread) for the app's tick to read.</summary>
 public sealed partial class DkpChatSink : Pipeline.ITriggerLineSink
@@ -43,7 +43,7 @@ public sealed partial class DkpChatSink : Pipeline.ITriggerLineSink
             int from = message.IndexOf('\'') + 1;
             if (from < message.Length - 1)
             {
-                Lines.Enqueue(new DkpChatLine(characterName, serverName, string.Empty, message[from..^1].ToString(), raid));
+                Lines.Enqueue(new DkpChatLine(characterName, serverName, string.Empty, message[from..^1].ToString(), raid, receivedUtc));
             }
         }
     }

@@ -82,6 +82,11 @@ public sealed partial class DkpViewModel
     private readonly Queue<(string Code, string Server, int Tries)> _codes = new();
     private readonly HashSet<string> _toldDeleted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _heard = new(StringComparer.Ordinal);
+
+    // Link All writes big loot as several lines at once: the same item on two of them is two copies.
+    private static readonly TimeSpan OneLinkAll = TimeSpan.FromSeconds(1);
+    private readonly Dictionary<string, int> _linkAll = new(StringComparer.Ordinal);
+    private (string Character, DateTime At) _linkAllFrom;
     private HashSet<string>? _itemNames;
     private DateTime _itemNamesAt;
     private DateTime _nextBids;
@@ -202,9 +207,20 @@ public sealed partial class DkpViewModel
             Acting = speaker.Name;
         }
 
+        bool linkAll = LinkedItems.IsLinkAll(line.Said);
+        if (linkAll)
+        {
+            if (_linkAllFrom.Character != line.Character || line.At - _linkAllFrom.At > OneLinkAll)
+            {
+                _linkAll.Clear();
+            }
+
+            _linkAllFrom = (line.Character, line.At);
+        }
+
         foreach ((string name, int copies) in items)
         {
-            AddToListing(name, copies);
+            AddToListing(name, linkAll ? _linkAll[name] = _linkAll.GetValueOrDefault(name) + copies : copies);
         }
 
         BidWindowRequested?.Invoke();

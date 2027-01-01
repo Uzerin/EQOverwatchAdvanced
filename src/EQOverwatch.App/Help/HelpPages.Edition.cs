@@ -39,7 +39,7 @@ public static partial class HelpPages
         Mark each alt as ALT in the guild window and put your main character's name anywhere in its public note; other text is fine. Then make a new guild dump. The Alts tab shows which of your characters are linked and has a note to copy. The guild leader links the ones whose note names nobody.
 
         ### Bidding
-        A raid leader, officer or the guild leader links the loot in raid chat. The items show up over the game and on the Bidding tab, only for them: fix a name, split two items that ran together, remove or add one, and change the copies or the bid time. Approve copies a line with a code; pasted in raid chat it opens the bidding. Every raider in the guild hears "Bidding is open" and gets the bid window over the game (both can be turned off on the Bidding tab).
+        A raid leader, officer or the guild leader links the loot in raid chat, one by one or with Link All in the loot window. The items show up over the game and on the Bidding tab, only for them: fix a name, split two items that ran together, remove or add one, and change the copies or the bid time. Approve copies a line with a code; pasted in raid chat it opens the bidding. Every raider in the guild hears "Bidding is open" and gets the bid window over the game (both can be turned off on the Bidding tab).
 
         Pick the character under Bid as, type your bid and click Bid. You have one bid per item and can change it until the time is up; empty the box and click Change to take it back. Nobody can bid more DKP than they have. If your DKP drops below an open bid, the bid is marked and can't win unless you lower it.
 
