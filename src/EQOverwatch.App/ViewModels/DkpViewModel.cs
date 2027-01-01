@@ -49,9 +49,27 @@ public sealed record DkpGuildRow(DkpGuildSetting Guild)
     public override string ToString() => Label;
 }
 
-public sealed record DkpMemberRow(string Name, string Rank, string Class, int Level, double Dkp, string Percent30, string Percent90, string Alts, string Joined, double Sort30, double Sort90, bool IsMine)
+/// <summary>A member. Alts stand under their main; while alts share its DKP, only the main shows a balance.</summary>
+public sealed record DkpMemberRow(string Name, string Main, string Rank, string Class, int Level, double? Dkp, string Percent30, string Percent90, string Joined, double Sort30, double Sort90, bool IsMine, bool IsUnderMain, DkpEarnsMark? Mark)
 {
     public bool IsBelowZero => Dkp < 0;
+
+    public string? NameTip => Main.Length > 0 ? $"Alt of {Main}" : null;
+}
+
+/// <summary>The Earns DKP checkbox of a member. It changes in place, so the list keeps its scroll position and sorting while the leader ticks boxes.</summary>
+public sealed class DkpEarnsMark(string name, bool on) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public bool On { get; private set; } = on;
+
+    /// <summary>Always raised: a box clicked for a change the service refused has to go back.</summary>
+    public void Show(bool on)
+    {
+        On = on;
+        OnPropertyChanged(nameof(On));
+    }
 }
 
 /// <summary>A line of the history every member sees. Names: everyone in a tick.</summary>
@@ -585,10 +603,15 @@ public sealed partial class DkpViewModel : ObservableObject
             DateTime at = DateTimeOffset.FromUnixTimeSeconds(tick.Time).LocalDateTime;
             string time = at.ToString("t", CultureInfo.CurrentCulture), worth = tick.Dkp.ToString("0.##", CultureInfo.CurrentCulture);
             var names = tick.Names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            List<string> counted = state.Members!.Where(m => m.IsMine && names.Contains(m.Name)).Select(m => m.Name).ToList();
+            List<string> there = state.Members!.Where(m => m.IsMine && names.Contains(m.Name)).Select(m => m.Name).ToList();
+            List<string> counted = there.Except(tick.Idle ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase).ToList();
             if (counted.Count > 0)
             {
                 _host.Notify($"Raid tick {time}: +{worth} DKP", string.Join(", ", counted));
+            }
+            else if (there.Count > 0)
+            {
+                _host.Notify($"Raid tick {time}: no DKP", $"Counted for attendance, but {string.Join(", ", there)} {(there.Count == 1 ? "doesn't" : "don't")} earn DKP. The guild leader sets who does.");
             }
             else if (_host.Raids(guild.Server).FirstOrDefault(r => r.Joined <= at && state.Members!.Any(m => m.IsMine && m.Name.Equals(r.Character, StringComparison.OrdinalIgnoreCase)) && r.Members.Any(names.Contains)) is { } raid)
             {
@@ -636,8 +659,12 @@ public sealed partial class DkpViewModel : ObservableObject
             "bids" => $"Bids for {l.Text}",
             _ => System.Text.RegularExpressions.Regex.Replace(l.Text, @"\{x:(\d{1,2})\}", m => ZoneDirectory.ExpansionName(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))),
         };
-        return new DkpLogRow(l.Id, When(l.Time), l.Kind == "bids" ? l.Names.Count == 1 ? "1 bid" : $"{l.Names.Count} bids" : l.Names.Count > 0 ? $"{l.Names.Count} characters" : l.Name, l.Change == 0 ? string.Empty : Signed(l.Change), what + (l.Undone ? " (undone)" : string.Empty), l.By, string.Join(", ", l.Names));
+        return new DkpLogRow(l.Id, When(l.Time), l.Kind == "bids" ? l.Names.Count == 1 ? "1 bid" : $"{l.Names.Count} bids" : l.Names.Count > 0 ? $"{l.Names.Count} characters" : l.Name, l.Change == 0 ? string.Empty : Signed(l.Change), what + (l.Undone ? " (undone)" : string.Empty), l.By, TickNames(l.Names, l.Idle));
     }
+
+    /// <summary>Everyone in a tick, the ones who earned nothing last.</summary>
+    private static string TickNames(IReadOnlyList<string> names, IReadOnlyList<string>? idle) => idle is not { Count: > 0 } ? string.Join(", ", names)
+        : $"{string.Join(", ", names.Except(idle))}. Without DKP: {string.Join(", ", idle)}";
 
     // ---- showing it
 
@@ -679,7 +706,7 @@ public sealed partial class DkpViewModel : ObservableObject
         ShowMembers();
         MemberNames = all.Where(m => m.State != "left").Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
         long selectedTick = SelectedTick?.Tick.Id ?? 0;
-        Ticks = state.Ticks!.Select(t => new DkpTickRow(t, When(t.Time), t.Dkp, t.Count, t.By, t.Undone ? "Deleted" : string.Empty, string.Join(", ", t.Names))).ToList();
+        Ticks = state.Ticks!.Select(t => new DkpTickRow(t, When(t.Time), t.Dkp, t.Count, t.By, t.Undone ? "Deleted" : string.Empty, TickNames(t.Names, t.Idle))).ToList();
         SelectedTick = Ticks.FirstOrDefault(t => t.Tick.Id == selectedTick);
         ShowItems();
         Waiting = (state.Waiting ?? Array.Empty<DkpWaiting>()).Select(w => new DkpWaitingRow(w, string.Join(", ", w.Names),
@@ -715,15 +742,29 @@ public sealed partial class DkpViewModel : ObservableObject
 
         string filter = MemberFilter.Trim();
         bool share = _state.Settings!.Share;
-        ILookup<string, string> alts = all.Where(m => m.Main.Length > 0 && m.State != "left").ToLookup(m => m.Main, m => m.Name, StringComparer.OrdinalIgnoreCase);
         string? selected = SelectedMember?.Name;
-        Members = all.Where(m => m.State != "left" || m.Dkp != 0)
-            .Where(m => !share || m.Main.Length == 0)
-            .Where(m => filter.Length == 0 || m.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || alts[m.Name].Any(a => a.Contains(filter, StringComparison.OrdinalIgnoreCase)))
-            .OrderByDescending(m => m.Dkp).ThenBy(m => m.Name, StringComparer.Ordinal)
-            .Select(m => new DkpMemberRow(m.Name, m.State == "left" ? "Left the guild" : m.Rank, m.Class, m.Level, m.Dkp, Percent(m.Percent30), Percent(m.Percent90), string.Join(", ", alts[m.Name]),
-                m.Joined ? "Yes" : string.Empty, m.Percent30 ?? -1, m.Percent90 ?? -1, m.IsMine))
-            .ToList();
+        List<DkpMemberRow> rows = all.Where(m => m.State != "left" || (m.Dkp != 0 && !(share && m.Main.Length > 0)))
+            .GroupBy(m => m.Main.Length > 0 ? m.Main : m.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => filter.Length == 0 || g.Any(m => m.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(g => g.FirstOrDefault(m => m.Main.Length == 0)?.Dkp ?? g.Max(m => m.Dkp)).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .SelectMany(g =>
+            {
+                bool main = g.Any(m => m.Main.Length == 0);
+                return g.OrderBy(m => m.Main.Length > 0).ThenByDescending(m => m.Dkp).ThenBy(m => m.Name, StringComparer.Ordinal)
+                    .Select(m => new DkpMemberRow(m.Name, m.Main, m.State == "left" ? "Left the guild" : m.Rank, m.Class, m.Level, share && main && m.Main.Length > 0 ? null : m.Dkp, Percent(m.Percent30), Percent(m.Percent90),
+                        m.Joined ? "Yes" : string.Empty, m.Percent30 ?? -1, m.Percent90 ?? -1, m.IsMine, main && m.Main.Length > 0, m.State == "left" ? null : new DkpEarnsMark(m.Name, m.Earns)));
+            }).ToList();
+        if (rows.Count == Members.Count && rows.Zip(Members).All(p => p.First with { Mark = null } == p.Second with { Mark = null } && p.First.Mark is null == p.Second.Mark is null))
+        {
+            foreach ((DkpMemberRow now, DkpMemberRow shown) in rows.Zip(Members))
+            {
+                shown.Mark?.Show(now.Mark!.On);
+            }
+
+            return;
+        }
+
+        Members = rows;
         SelectedMember = Members.FirstOrDefault(m => m.Name == selected);
     }
 
@@ -848,7 +889,9 @@ public sealed partial class DkpViewModel : ObservableObject
 
         Finish(guild, tick);
         await ReadStateAsync(client, guild);
-        Tell($"{answer.GetProperty("dkp").GetDouble().ToString("0.##", CultureInfo.CurrentCulture)} DKP awarded to {answer.GetProperty("players").GetInt32()} players.", false);
+        int idle = answer.TryGetProperty("idle", out JsonElement without) ? without.GetInt32() : 0;
+        Tell($"{answer.GetProperty("dkp").GetDouble().ToString("0.##", CultureInfo.CurrentCulture)} DKP awarded to {answer.GetProperty("players").GetInt32()} {(answer.GetProperty("players").GetInt32() == 1 ? "player" : "players")}."
+            + (idle > 0 ? $" {idle} {(idle == 1 ? "character was there but doesn't" : "characters were there but don't")} earn DKP." : string.Empty), false);
     });
 
     [RelayCommand]
@@ -1091,6 +1134,19 @@ public sealed partial class DkpViewModel : ObservableObject
     }
 
     // ---- members, items, alts
+
+    [RelayCommand]
+    private async Task SetEarns(DkpEarnsMark? mark)
+    {
+        if (mark is null)
+        {
+            return;
+        }
+
+        bool on = !mark.On;
+        await Act("earn", new { name = mark.Name, on }, $"{mark.Name} {(on ? "earns" : "no longer earns")} DKP from the next tick.");
+        ShowMembers();
+    }
 
     [RelayCommand]
     private Task ChangeDkp()

@@ -32,6 +32,9 @@ public static partial class HelpPages
         ### Ticks
         Only the guild leader and officers can award ticks. When one of them makes a raid dump in the raid window, it shows up on their DKP tab within a few seconds: click Award, or Skip. Dumps within two minutes count as one. All ticks in an expansion are worth the same. A voice reminder says when the next tick is due. Dumps changed after the game wrote them are not used. While your character is in a raid, a small notice tells you within about five minutes of a new tick whether you were counted. The guild leader can delete a tick made by accident: its DKP and attendance come off again.
 
+        ### Who earns DKP
+        On the Members tab the guild leader ticks Earns DKP for each character that earns it; everyone sees the boxes, and each change is in the History. Mains start ticked and alts don't. Only ticked characters in the raid dump get DKP from a tick; the others still count for their player's attendance. A change counts from the next tick, and DKP already earned stays. For a main and one box that each earn their own, turn off Alts share their main's DKP on the Settings tab and tick both. While alts share, a player earns once per tick if any of their ticked characters is there.
+
         ### Linking alts
         Mark each alt as ALT in the guild window and put your main character's name anywhere in its public note; other text is fine. Then make a new guild dump. The Alts tab shows which of your characters are linked and has a note to copy. The guild leader links the ones whose note names nobody.
 
@@ -41,6 +44,8 @@ public static partial class HelpPages
         Pick the character under Bid as, type your bid and click Bid. You have one bid per item and can change it until the time is up; empty the box and click Change to take it back. Nobody can bid more DKP than they have. If your DKP drops below an open bid, the bid is marked and can't win unless you lower it.
 
         Nobody sees any bids until the time is up, not even the raid leader. Then the raid leader sees who won and for how much, clicks Award and hands out the item. The winner pays one more than the second highest bid, never more than their own; a sole bidder pays the minimum. Of two copies the two highest bidders each get one and pay one more than the highest bid that lost. Equal bids go to the better attendance in 30 days, then in 90 days, then a random roll. Every member then sees all the bids in the History.
+
+        Before the award the guild leader and officers can click Delete Bid, for example when the winner already has the item. The next highest bidder wins then, and the price is worked out as if that bid was never made. The player gets a notice, and the History shows every member whose bid it was, how much and who deleted it.
 
         The guild leader sets the usual bid time and the minimum bid of each expansion on the Settings tab.
 

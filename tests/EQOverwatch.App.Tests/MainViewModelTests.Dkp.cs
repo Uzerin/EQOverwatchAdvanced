@@ -28,8 +28,8 @@ public partial class MainViewModelTests
 
     private static readonly DateTime DkpNow = new(2026, 12, 30, 20, 0, 5);
 
-    private static DkpMember DkpOne(string name, string role, bool mine = false, string rank = "Member", bool alt = false, string main = "", double dkp = 0, string state = "here") =>
-        new(name, 60, "Bard", rank, alt, string.Empty, main, false, dkp, 50, 40, mine, state, mine, role);
+    private static DkpMember DkpOne(string name, string role, bool mine = false, string rank = "Member", bool alt = false, string main = "", double dkp = 0, string state = "here", bool? earns = null) =>
+        new(name, 60, "Bard", rank, alt, string.Empty, main, false, dkp, 50, 40, mine, state, mine, role, earns ?? !alt);
 
     private static DkpState DkpGuildState(string role, params DkpMember[] more) => new("g1", "Test Guild", "vaniki", false, 7, "active", Settings: new DkpSettings(true, 60,
             new[] { new DkpValue(0, 0, 1), new DkpValue(1, new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), 2) }, new Dictionary<string, string> { ["Officer"] = "officer", ["Member"] = "member" }, "Leader"),
@@ -147,7 +147,7 @@ public partial class MainViewModelTests
             Assert.Equal("Ream", Assert.Single(d.UnlinkedAlts).Name);
             Assert.Equal("Testgone", Assert.Single(d.Missing).Name);
             Assert.DoesNotContain("ABCD", d.InviteCodeText);
-            Assert.Equal("Oodles", Assert.Single(d.Members, m => m.Name == "Stackprime").Alts);
+            Assert.Equal("Alt of Stackprime", Assert.Single(d.Members, m => m.Name == "Oodles").NameTip);
             d.Acting = "Ream";
             Assert.False(d.IsLeader);
             Assert.False(d.CanRaid);
@@ -219,7 +219,7 @@ public partial class MainViewModelTests
                 {
                     new { i = 9, t, n = "Testraider", d = -10.0, r = "counted twice", by = "Testleader", k = "adjust", at = 0, w = Array.Empty<string>(), u = false },
                     new { i = 8, t, n = "", d = 0.0, r = "Settings changed: {x:1} DKP per tick from 1 to 2", by = "Testleader", k = "guild", at = 0, w = Array.Empty<string>(), u = false },
-                    new { i = 7, t, n = "", d = 2.0, r = "Raid tick", by = "Testofficer", k = "award", at = t - 60, w = new[] { "Stackprime", "Testraider" }, u = false },
+                    new { i = 7, t, n = "", d = 2.0, r = "Raid tick", by = "Testofficer", k = "award", at = t - 60, w = new[] { "Stackprime", "Testraider", "Testbox" }, z = new[] { "Testbox" }, u = false },
                 },
             };
             DkpViewModel d = h.Vm.Dkp;
@@ -227,10 +227,10 @@ public partial class MainViewModelTests
             Assert.Empty(d.GuildLog);
             d.InnerTab = DkpViewModel.HistoryTab;
             await d.Work;
-            Assert.Equal(new[] { "Testraider", "", "2 characters" }, d.GuildLog.Select(r => r.Who));
+            Assert.Equal(new[] { "Testraider", "", "3 characters" }, d.GuildLog.Select(r => r.Who));
             Assert.Equal("Correction: counted twice", d.GuildLog[0].What);
             Assert.Contains("Classic DKP per tick from 1 to 2", d.GuildLog[1].What);
-            Assert.Equal("Stackprime, Testraider", d.GuildLog[2].Names);
+            Assert.Equal("Stackprime, Testraider. Without DKP: Testbox", d.GuildLog[2].Names);
             Assert.True(d.HasOlder);
             await d.ShowOlderCommand.ExecuteAsync(null);
             Assert.Equal(6, d.GuildLog.Count);
@@ -238,14 +238,49 @@ public partial class MainViewModelTests
         }
     }
 
+    [Fact]
+    public async Task The_leader_ticks_who_earns_dkp_without_the_list_jumping()
+    {
+        DkpMember box = DkpOne("Testbox", "member", alt: true, main: "Testraider", dkp: 30);
+        (Harness h, FakeDkp service) = DkpHarness("leader", box, DkpOne("Testraider", "member", dkp: 4), DkpOne("Testloose", "member", alt: true), DkpOne("Testgone", "member", dkp: 3, state: "left"));
+        using (h)
+        {
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Equal(new[] { "Stackprime", "Testraider", "Testbox", "Testgone", "Testloose" }, d.Members.Select(m => m.Name));
+            Assert.Equal(new bool?[] { true, true, false, null, false }, d.Members.Select(m => m.Mark?.On));
+            Assert.True(d.Members[2].IsUnderMain);
+            Assert.Null(d.Members[2].Dkp); // shares its main's
+
+            IReadOnlyList<DkpMemberRow> rows = d.Members;
+            service.State = _ => DkpGuildState("leader", box with { Earns = true }, DkpOne("Testraider", "member", dkp: 4), DkpOne("Testloose", "member", alt: true), DkpOne("Testgone", "member", dkp: 3, state: "left"));
+            await d.SetEarnsCommand.ExecuteAsync(rows[2].Mark);
+            Assert.Equal("g1/earn", service.Posts[^1].Path);
+            Assert.Equal("{\"name\":\"Testbox\",\"on\":true}", service.Posts[^1].Body);
+            Assert.Same(rows, d.Members);
+            Assert.True(rows[2].Mark!.On);
+
+            // Refused: the box goes back.
+            int raised = 0;
+            rows[2].Mark!.PropertyChanged += (_, _) => raised++;
+            service.Answer = (_, _) => throw new DkpRefusedException("Only the guild leader can do that.", 403);
+            await d.SetEarnsCommand.ExecuteAsync(rows[2].Mark);
+            Assert.True(rows[2].Mark!.On && raised > 0 && d.IsProblem);
+
+            d.MemberFilter = "testbox";
+            Assert.Equal(new[] { "Testraider", "Testbox" }, d.Members.Select(m => m.Name));
+        }
+    }
+
     [Theory]
-    [InlineData(true, "Raid tick")]
+    [InlineData(true, "Raid tick 8:00 PM: +")]
     [InlineData(false, "Not counted")]
-    public async Task A_new_tick_says_whether_you_were_counted(bool counted, string title)
+    [InlineData(true, "Raid tick 8:00 PM: no DKP", true)]
+    public async Task A_new_tick_says_whether_you_were_counted(bool counted, string title, bool idle = false)
     {
         var notices = new List<string>();
         long t = new DateTimeOffset(DkpNow).ToUnixTimeSeconds();
-        DkpTick Tick(long id) => new(id, t, 2, "Testofficer", 1, counted ? new[] { "Stackprime", "Testraider" } : new[] { "Testraider" }, false);
+        DkpTick Tick(long id) => new(id, t, 2, "Testofficer", 1, counted ? new[] { "Stackprime", "Testraider" } : new[] { "Testraider" }, false, idle ? new[] { "Stackprime" } : null);
         DkpState state = DkpGuildState("member", DkpOne("Testraider", "member"));
         var service = new FakeDkp { State = _ => state with { Ticks = new[] { Tick(1) } } };
         IReadOnlyList<DkpOwnCharacter> own = new[] { new DkpOwnCharacter("Stackprime", "vaniki", "none") };
@@ -260,6 +295,6 @@ public partial class MainViewModelTests
         service.State = _ => state with { Rev = 8, Ticks = new[] { Tick(2), Tick(1) } };
         await d.RefreshGuildCommand.ExecuteAsync(null);
         await d.RefreshGuildCommand.ExecuteAsync(null);
-        Assert.StartsWith(title, Assert.Single(notices));
+        Assert.StartsWith(title.Replace("8:00 PM", DkpNow.ToString("t", System.Globalization.CultureInfo.CurrentCulture)), Assert.Single(notices));
     }
 }

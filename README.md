@@ -93,6 +93,10 @@ uploads when you close it, and does both every hour while you play. Server First
 
 ## Changelog
 
+### 1.34.7
+- Added an Earns DKP checkbox for each character on the Guild DKP Members tab
+- The guild leader and officers can delete a winning bid before the item is awarded
+
 ### 1.34.6
 - Added DKP bidding: link loot in raid chat, approve it, and raiders bid from a window over the game
 - The welcome window now says Guild DKP and bidding don't need sharing

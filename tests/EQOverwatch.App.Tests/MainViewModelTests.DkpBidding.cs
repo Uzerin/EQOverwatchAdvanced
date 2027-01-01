@@ -15,6 +15,7 @@ public partial class MainViewModelTests
         public int Opened, Closed;
         public List<string> Said { get; } = new();
         public List<string> Copied { get; } = new();
+        public List<string> Notices { get; } = new();
         public List<object> Items { get; } = new();
         public double Dkp = 50;
         public long Unix => new DateTimeOffset(Now).ToUnixTimeSeconds() + 1000; // the service's clock is ahead
@@ -39,7 +40,7 @@ public partial class MainViewModelTests
         IReadOnlyList<DkpOwnCharacter> own = new[] { new DkpOwnCharacter("Stackprime", "vaniki", "none") };
         s.D = new DkpViewModel(new DkpHost
         {
-            Now = () => s.Now, Characters = () => own, Active = () => own, Folder = () => string.Empty, Confirm = (_, _) => true, Copy = s.Copied.Add, Speak = s.Said.Add, Save = () => { },
+            Now = () => s.Now, Characters = () => own, Active = () => own, Folder = () => string.Empty, Confirm = (_, _) => true, Copy = s.Copied.Add, Speak = s.Said.Add, Save = () => { }, Notify = (a, _) => s.Notices.Add(a),
             ItemNames = () => new[] { "Test Blade", "Test Cloak" },
         }) { Client = new BidClient(s) };
         s.D.BidWindowRequested += () => s.Opened++;
@@ -162,6 +163,39 @@ public partial class MainViewModelTests
         Assert.Equal("Test Blade: Testmonk won for 31 DKP.", d.Status);
         await d.AddBidTimeCommand.ExecuteAsync(d.BidRows[1]);
         Assert.Equal(("g1/addtime", "{\"id\":2,\"s\":60}"), (s.Service.Posts[^1].Path, s.Service.Posts[^1].Body));
+    }
+
+    [Theory]
+    [InlineData("leader", true)]
+    [InlineData("officer", true)]
+    [InlineData("raid", false)]
+    public async Task Officers_can_delete_a_winning_bid_before_the_award(string role, bool can)
+    {
+        BidSetup s = await Bidding(role);
+        s.Service.Answer = (_, _) => s.Answer();
+        s.Items.Add(BidItem(s, 1, "Test Blade", -5, bids: 2, w: new object[] { new { n = "Testmonk", d = 31.0 } }));
+        s.Items.Add(BidItem(s, 2, "Test Cloak", -5));
+        s.Items.Add(BidItem(s, 3, "Test Ring", 60, bids: 2));
+        await s.D.RefreshGuildCommand.ExecuteAsync(null);
+        Assert.Equal(new[] { can, false, false }, s.D.BidRows.Select(r => r.CanDeleteBid));
+        if (can)
+        {
+            s.Items[0] = BidItem(s, 1, "Test Blade", -5, bids: 1, w: new object[] { new { n = "Testbard", d = 2.0 } });
+            await s.D.DeleteBid(s.D.BidRows[0], "Testmonk");
+            Assert.Equal(("g1/dropbid", "{\"id\":1,\"name\":\"Testmonk\"}"), (s.Service.Posts[^1].Path, s.Service.Posts[^1].Body));
+            Assert.Equal("Testbard wins for 2 DKP", s.D.BidRows[0].Result);
+        }
+    }
+
+    [Fact]
+    public async Task A_player_hears_once_that_their_bid_was_deleted()
+    {
+        BidSetup s = await Bidding("member");
+        s.Items.Add(BidItem(s, 1, "Test Blade", -5, mine: new { n = "Stackprime", d = 40.0, low = false, gone = "Testofficer" }));
+        await s.D.RefreshGuildCommand.ExecuteAsync(null);
+        await s.D.RefreshGuildCommand.ExecuteAsync(null);
+        Assert.Equal("Your bid on Test Blade was deleted", Assert.Single(s.Notices));
+        Assert.Equal(("Testofficer deleted your bid.", true), (s.D.BidRows[0].Note, s.D.BidRows[0].IsProblem));
     }
 
     [Theory]

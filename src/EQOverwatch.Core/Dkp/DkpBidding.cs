@@ -51,8 +51,8 @@ public sealed partial class DkpChatSink : Pipeline.ITriggerLineSink
 
 public sealed record DkpWin([property: JsonPropertyName("n")] string Name, [property: JsonPropertyName("d")] double Dkp);
 
-/// <summary>Your bid on an item. TooHigh: you have less DKP than that now, so it can't win.</summary>
-public sealed record DkpOwnBid([property: JsonPropertyName("n")] string Name, [property: JsonPropertyName("d")] double Dkp, [property: JsonPropertyName("low")] bool TooHigh);
+/// <summary>Your bid on an item. TooHigh: you have less DKP than that now, so it can't win. DeletedBy: the officer who took it out after the time was up.</summary>
+public sealed record DkpOwnBid([property: JsonPropertyName("n")] string Name, [property: JsonPropertyName("d")] double Dkp, [property: JsonPropertyName("low")] bool TooHigh, [property: JsonPropertyName("gone")] string? DeletedBy = null);
 
 /// <summary>An item up for bids. State: open (also once the time is up, until it is awarded), done or cancelled. Bids and the winners before the award are only told to raid leaders.</summary>
 public sealed record DkpAuction(

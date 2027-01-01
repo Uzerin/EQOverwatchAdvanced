@@ -96,6 +96,7 @@
                                 <StackPanel Orientation="Horizontal" Visibility="{Binding IsOver, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock Text="{Binding Result}" Style="{StaticResource Cell}" FontWeight="SemiBold" MaxWidth="330" TextWrapping="Wrap"/>
                                     <Button Content="{Binding AwardButton}" Padding="12,3" Margin="0,0,6,0" Command="{Binding DataContext.AwardItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                    <Button Content="Delete Bid" Style="{StaticResource Small}" Click="DeleteBid_Click" ToolTip="Takes the winner's bid out, for example when they already have the item. The next highest bidder wins then." Visibility="{Binding CanDeleteBid, Converter={StaticResource BoolToVisibility}}"/>
                                     <Button Content="Cancel" Style="{StaticResource Small}" ToolTip="Nobody wins it" Command="{Binding DataContext.CancelBidsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
                                 </StackPanel>
                             </StackPanel>

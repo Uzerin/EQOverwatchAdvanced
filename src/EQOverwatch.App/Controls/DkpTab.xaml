@@ -136,18 +136,26 @@
                 <DockPanel Margin="6">
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
                         <TextBlock Text="Find" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBox Width="160" Text="{Binding MemberFilter, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"/>
+                        <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="14,0,0,0" Text="Only characters ticked under Earns DKP earn it at a raid tick. The guild leader sets this."/>
                     </StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <DataGrid ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember, Mode=TwoWay}" SelectionMode="Single" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalAlignment="Left" Grid.Column="0"><DataGrid.Columns>
-                            <DataGridTextColumn Header="Name" Binding="{Binding Name, Mode=OneWay}" Width="Auto"/>
+                            <DataGridTemplateColumn Header="Earns DKP" Width="Auto" SortMemberPath="Mark.On"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                <CheckBox IsChecked="{Binding Mark.On, Mode=OneWay}" IsEnabled="{Binding DataContext.IsLeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SetEarnsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Mark}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <CheckBox.Style><Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}"><Style.Triggers><DataTrigger Binding="{Binding Mark}" Value="{x:Null}"><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers></Style></CheckBox.Style>
+                                </CheckBox>
+                            </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Name" Binding="{Binding Name, Mode=OneWay}" Width="Auto"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="ToolTip" Value="{Binding NameTip}"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding IsUnderMain}" Value="True"><Setter Property="Margin" Value="18,0,0,0"/></DataTrigger></Style.Triggers>
+                            </Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Rank" Binding="{Binding Rank, Mode=OneWay}" Width="Auto"/>
                             <DataGridTextColumn Header="Class" Binding="{Binding Class, Mode=OneWay}" Width="Auto"/>
                             <DataGridTextColumn Header="DKP" Binding="{Binding Dkp, Mode=OneWay, StringFormat={}{0:0.##}}" Width="Auto" ElementStyle="{StaticResource Balance}"/>
                             <DataGridTextColumn Header="30 Days" Binding="{Binding Percent30, Mode=OneWay}" Width="Auto" SortMemberPath="Sort30" ElementStyle="{StaticResource Num}"/>
                             <DataGridTextColumn Header="90 Days" Binding="{Binding Percent90, Mode=OneWay}" Width="Auto" SortMemberPath="Sort90" ElementStyle="{StaticResource Num}"/>
                             <DataGridTextColumn Header="Joined" Binding="{Binding Joined, Mode=OneWay}" Width="Auto"/>
-                            <DataGridTextColumn Header="Alts" Binding="{Binding Alts, Mode=OneWay}" Width="Auto" ElementStyle="{StaticResource Wrap}" MaxWidth="260"/>
                         </DataGrid.Columns></DataGrid>
                         <DockPanel Grid.Column="2">
                             <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,6" Text="{Binding HistoryTitle}"/>
@@ -283,7 +291,7 @@
                                 <TextBlock Text="Invite code" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock Text="{Binding InviteCodeText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" MinWidth="80"/>
                                 <CheckBox Content="Show" IsChecked="{Binding ShowInviteCode}" VerticalAlignment="Center" Margin="0,0,10,0"/><Button Content="Copy" Command="{Binding CopyInviteCodeCommand}" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}"/><Button Content="New Code" Command="{Binding NewInviteCodeCommand}" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}"/>
                             </StackPanel>
-                            <CheckBox Content="Alts share their main's DKP" IsChecked="{Binding ShareAlts}" Margin="0,0,0,10" ToolTip="On: a player has one balance and earns each tick once. Off: every character earns and spends its own."/>
+                            <CheckBox Content="Alts share their main's DKP" IsChecked="{Binding ShareAlts}" Margin="0,0,0,10" ToolTip="On: a player has one balance and earns each tick once. Off: every character ticked under Earns DKP on the Members tab earns and spends its own."/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><TextBlock Text="Remind officers of the next tick after" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBox Width="55" Text="{Binding Interval, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"/><TextBlock Text="minutes (0: never)" VerticalAlignment="Center" Margin="6,0,0,0"/></StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><TextBlock Text="Usual bid time" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBox Width="80" Text="{Binding BidTime, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" ToolTip="Like 2 min or 90 s. Raid leaders can change it for each item."/></StackPanel>
                             <WrapPanel>

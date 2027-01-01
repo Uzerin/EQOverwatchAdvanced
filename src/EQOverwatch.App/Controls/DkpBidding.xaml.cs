@@ -11,6 +11,31 @@ public partial class DkpBidding : UserControl
 {
     public DkpBidding() => InitializeComponent();
 
+    /// <summary>With several copies a menu asks whose bid.</summary>
+    private void DeleteBid_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: DkpBidRow row } button || DataContext is not DkpViewModel dkp)
+        {
+            return;
+        }
+
+        if (row.Auction.Winners is [{ } only])
+        {
+            _ = dkp.DeleteBid(row, only.Name);
+            return;
+        }
+
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        foreach (DkpWin win in row.Auction.Winners)
+        {
+            var choice = new MenuItem { Header = new TextBlock { Text = win.Name } };
+            choice.Click += (_, _) => _ = dkp.DeleteBid(row, win.Name);
+            menu.Items.Add(choice);
+        }
+
+        menu.IsOpen = menu.Items.Count > 0;
+    }
+
     /// <summary>A menu with every place the name can be cut in two.</summary>
     private void Split_Click(object sender, RoutedEventArgs e)
     {

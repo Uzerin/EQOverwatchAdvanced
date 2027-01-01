@@ -66,6 +66,10 @@ public sealed partial class DkpBidRow : ObservableObject
 
     [ObservableProperty]
     private string _awardButton = "Award";
+
+    /// <summary>The guild leader and officers can delete a winning bid until the item is awarded.</summary>
+    [ObservableProperty]
+    private bool _canDeleteBid;
 }
 
 // Bidding: linked loot is checked, approved and opened with a code said in raid chat; bids stay hidden until the raid leader awards.
@@ -76,6 +80,7 @@ public sealed partial class DkpViewModel
     private static readonly TimeSpan WaitForAward = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ShowEnded = TimeSpan.FromMinutes(30);
     private readonly Queue<(string Code, string Server, int Tries)> _codes = new();
+    private readonly HashSet<string> _toldDeleted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _heard = new(StringComparer.Ordinal);
     private HashSet<string>? _itemNames;
     private DateTime _itemNamesAt;
@@ -480,6 +485,10 @@ public sealed partial class DkpViewModel
             }
 
             row.BidButton = a.Mine is null ? "Bid" : "Change";
+            if (a.Mine is { DeletedBy: { Length: > 0 } who } && _toldDeleted.Add($"{SelectedGuild?.Guild?.Id}|{a.Id}"))
+            {
+                _host.Notify($"Your bid on {a.Item} was deleted", $"{who} deleted {a.Mine.Name}'s bid. Ask them if that's a mistake.");
+            }
         }
 
         HasBids = BidRows.Count > 0;
@@ -539,17 +548,19 @@ public sealed partial class DkpViewModel
             row.IsOpen = a.State == "open" && left > 0;
             row.IsOver = a.State == "open" && left <= 0;
             row.TimeLeft = !row.IsOpen ? row.IsOver ? "Time is up" : "Done" : left >= 3600 ? $"{left / 3600}:{left / 60 % 60:00}:{left % 60:00}" : $"{left / 60}:{left % 60:00}";
-            row.IsProblem = a.State == "open" && a.Mine is { TooHigh: true };
+            row.IsProblem = a.State == "open" && a.Mine is { TooHigh: true } or { DeletedBy.Length: > 0 };
             row.Note = a.State switch
             {
                 "cancelled" => "Cancelled",
                 "done" => a.Winners.Count == 0 ? "Nobody won" : Wins(a, "won"),
                 _ when a.Mine is null => string.Empty,
+                _ when a.Mine.DeletedBy is { Length: > 0 } who => $"{who} deleted your bid.",
                 _ when a.Mine.TooHigh => row.IsOpen ? $"{a.Mine.Name} has less DKP than this now. Lower it, or it can't win." : $"Not counted: {a.Mine.Name} has less DKP than this.",
                 _ => $"✓ Sent as {a.Mine.Name}",
             };
             row.Bids = CanRaid && a.State == "open" ? a.Bids == 1 ? "1 bid" : $"{a.Bids} bids" : string.Empty;
             row.Result = !CanRaid || !row.IsOver ? string.Empty : a.Winners.Count > 0 ? Wins(a, "wins") : a.Bids == 0 ? "Nobody bid" : "No bid counts";
+            row.CanDeleteBid = IsOfficer && row.IsOver && a.Winners.Count > 0;
             row.AwardButton = a.Winners.Count > 0 ? "Award" : "Done";
         }
     }
@@ -621,6 +632,10 @@ public sealed partial class DkpViewModel
     [RelayCommand]
     private Task AwardItem(DkpBidRow? row) => row is null ? Task.CompletedTask
         : BidAct("award", new { id = row.Id, w = row.Auction.Winners.Select(w => w.Name) }, row.Auction.Winners.Count == 0 ? string.Empty : $"{row.Auction.Item}: {Wins(row.Auction, "won")}.", true);
+
+    /// <summary>Takes a winner's bid out before the award; the next bidder wins then.</summary>
+    public Task DeleteBid(DkpBidRow row, string name) => _host.Confirm($"Delete {name}'s bid?", $"The next highest bidder wins {row.Title} then, and the price is worked out as if this bid was never made. {name} gets a notice, and every member sees it in the history.")
+        ? BidAct("dropbid", new { id = row.Id, name }, $"{name}'s bid on {row.Auction.Item} is deleted.") : Task.CompletedTask;
 
     [RelayCommand]
     private void OpenBidWindow() => BidWindowRequested?.Invoke();

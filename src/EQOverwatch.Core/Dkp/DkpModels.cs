@@ -31,9 +31,10 @@ public sealed record DkpMember(
     [property: JsonPropertyName("j")] bool Joined,
     [property: JsonPropertyName("e")] string State,
     [property: JsonPropertyName("me")] bool IsMine,
-    [property: JsonPropertyName("role")] string Role);
+    [property: JsonPropertyName("role")] string Role,
+    [property: JsonPropertyName("g")] bool Earns = true);
 
-/// <summary>An awarded tick. Only the newest ticks carry their names.</summary>
+/// <summary>An awarded tick. Only the newest ticks carry their names. Idle: those of them that didn't earn DKP.</summary>
 public sealed record DkpTick(
     [property: JsonPropertyName("i")] long Id,
     [property: JsonPropertyName("t")] long Time,
@@ -41,7 +42,8 @@ public sealed record DkpTick(
     [property: JsonPropertyName("by")] string By,
     [property: JsonPropertyName("c")] int Count,
     [property: JsonPropertyName("n")] IReadOnlyList<string> Names,
-    [property: JsonPropertyName("u")] bool Undone);
+    [property: JsonPropertyName("u")] bool Undone,
+    [property: JsonPropertyName("z")] IReadOnlyList<string>? Idle = null);
 
 /// <summary>An item someone won.</summary>
 public sealed record DkpItem(
@@ -81,7 +83,8 @@ public sealed record DkpLogLine(
     [property: JsonPropertyName("k")] string Kind,
     [property: JsonPropertyName("at")] long At,
     [property: JsonPropertyName("w")] IReadOnlyList<string> Names,
-    [property: JsonPropertyName("u")] bool Undone);
+    [property: JsonPropertyName("u")] bool Undone,
+    [property: JsonPropertyName("z")] IReadOnlyList<string>? Idle = null);
 
 /// <summary>A change of one player's DKP.</summary>
 public sealed record DkpChange(
