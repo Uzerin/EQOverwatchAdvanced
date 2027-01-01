@@ -13,7 +13,42 @@ public static partial class HelpPages
         # Progress
         ## Leveling
         ### ZEM Checklist
-        The kills that are still needed to work out the zones' exp modifiers (the ZEMs on Exp by Level). Pick a server and the level you change to at the Priest of Discord (40, 50, then every 5 up to 85, none above the server's cap); the list opens on the hot zones of the moment, then the zone that links the others best, then zones without a modifier. A zone that isn't hot needs at least 8 kinds of ordinary mobs near the level, or 100 kills by players around it. Each needs 10 kills at the picked level, of mobs of any level. Zones are compared on the mob levels they share, so kill at least 3 mob levels in each that you also killed in another. /con every mob before you kill it: only kills whose level is known count, and not "relatively weak", rare or raid mobs, or kills at the exp cap. Hover over a count to see the mobs near your level. A kill your whole group shares counts once. Tick a zone to leave it out. The list stays the same until the next Game Update, which moves the hot zones; the zones at the bottom are the ones to do again then, as the difference is the hot zone bonus.
+        The kills that are still needed to work out every zone's exp modifier (ZEM). Pick a server: every zone with something to fight that its expansions have opened is listed under the character level to kill it at, every 5 levels up to the server's cap (not 45, which the Priest of Discord doesn't offer). Click a level to open or close it; Show lists all zones, the ones that can be hot zones, or the ones not done. Each zone needs 10 kills at exactly that level. Any mob level counts, but 3 should be the same as in other zones of the group, as zones are compared on the mob levels they share; Mob Levels says what to aim for, a few levels below you, as those give less exp and so leave room for more kills. "~" marks a zone whose level is a rough guess until 3 of its mobs were /con'd. /con every mob before you kill it: only kills whose level is known count, and not "relatively weak", rare or raid mobs, kills at the exp cap or on bonus exp days. Link zones are on the list at two levels, so those levels can be compared. Lost Dungeons of Norrath zones follow your level: do them at any one level of the list, best the one where you have the most kills. Zones under "Level not known yet" need a /con there first. Tick a zone to leave it out. A zone done while it is the hot zone comes back after the next Game Update, as it needs 10 kills when it isn't hot too.
+
+        ### New ZEMs
+        The ZEMs worked out from checklist kills only; the table on Exp by Level stays as it is, from everyone's kills. Paste the admin key next to the checklist and click Contribute: your checklist kills, older ones too, then go into the new table, now and once an hour when there are new ones. The key is kept encrypted for your Windows account, and the service checks it every time; without it nothing you kill reaches the table, and it stays empty. A key saved for Review Marks doesn't turn this on by itself: click Contribute with the box empty to use it. Stop turns it off; what was sent stays. Character names are not sent. A zone gets a ZEM once it has 10 kills at a level and 3 mob levels in common with other zones, killed by the same character at the same level (and the same persona from level 51 on). 1.00 is the middle zone. While Hot is its modifier as the hot zone.
+
+        # Raid
+        ## DKP
+        ### Guild DKP
+        Raid ticks, balances, attendance, items won and history for your whole guild. It works with all sharing turned off and never uses your sharing ID; names, ranks, public notes and DKP are kept on the Overwatch service and only members the guild leader approved can see them.
+
+        ### Setting up a guild
+        The guild leader makes a guild dump (in the guild window: Show Offline and Show All Possible on, Hide Alts off, then Dump), clicks Create Guild, sets on the Settings tab what each rank may do and what a tick is worth in each expansion, and gives out the invite code. Old balances can be pasted or opened from a CSV file under Import balances.
+
+        ### Joining
+        Type the invite code once, keep the characters you want ticked and click Ask to Join. The guild leader approves you once for all of them. Acting as picks the character whose rank decides what you can do.
+
+        ### Ticks
+        Only the guild leader and officers can award ticks. When one of them makes a raid dump in the raid window, it shows up on their DKP tab within a few seconds: click Award, or Skip. Dumps within two minutes count as one. All ticks in an expansion are worth the same. A voice reminder says when the next tick is due. Dumps changed after the game wrote them are not used. While your character is in a raid, a small notice tells you within about five minutes of a new tick whether you were counted. The guild leader can delete a tick made by accident: its DKP and attendance come off again.
+
+        ### Linking alts
+        Mark each alt as ALT in the guild window and put your main character's name anywhere in its public note; other text is fine. Then make a new guild dump. The Alts tab shows which of your characters are linked and has a note to copy. The guild leader links the ones whose note names nobody.
+
+        ### Items Won
+        Raid leaders, officers and the guild leader enter who won what and for how much; it comes off the winner's DKP. An item can never cost more than its winner has. The guild leader can undo an item and change DKP with a reason; corrections and deleted ticks can take a player below 0, shown in red.
+
+        ### History
+        Every tick with who was in it, item, correction, deleted tick, import and change of settings, and who did it. Every member sees the same list from the first day, and nobody can take anything out of it.
+
+        ### Another guild
+        DKP belongs to one guild: in a new guild everyone starts at 0. Someone who leaves and comes back to the same guild still has their DKP there.
+
+        ### A new guild leader
+        Only an officer's guild dump can change who leads. The new leader must have joined. It happens after 24 hours, or at once when a second officer's dump agrees, and officers can stop it. The invite code is new afterwards.
+
+        ### Trying it out
+        Tick Test guild before you click Create Guild: a practice copy with made-up raiders that never counts. Use Acting as to try each role, Pretend Leader Change and Skip the Wait for a new leader, and Delete Guild DKP when you are done.
 
         # Encounter DPS
         ## Encounter DPS

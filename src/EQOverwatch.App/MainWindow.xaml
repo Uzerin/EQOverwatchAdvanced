@@ -3664,6 +3664,10 @@
                                        Text="The link stays on while any of your characters is in the raid. A character drops out when it leaves the raid, camps, or its log is quiet for an hour."/>
                         </StackPanel>
                     </TabItem>
+
+                    <TabItem Header="DKP">
+                        <ctl:DkpTab DataContext="{Binding Dkp}"/>
+                    </TabItem>
                 </TabControl>
             </TabItem>
 
@@ -4266,60 +4270,171 @@
                             <TabItem Header="ZEM Checklist">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
                                     <StackPanel Margin="6" HorizontalAlignment="Left">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                             <TextBlock Text="Server" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                             <ComboBox Width="140" ItemsSource="{Binding ZemServers}" ItemTemplate="{StaticResource ServerNameTemplate}" SelectedItem="{Binding SelectedZemServer}"/>
-                                            <TextBlock Text="Level" VerticalAlignment="Center" Margin="16,0,6,0"/>
-                                            <ComboBox Width="70" ItemsSource="{Binding ZemLevels}" SelectedItem="{Binding SelectedZemLevel}"/>
+                                            <TextBlock Text="Show" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                                            <ComboBox Width="110" ItemsSource="{Binding ZemShowChoices}" SelectedItem="{Binding SelectedZemShow}"/>
                                             <TextBlock Text="{Binding ZemProgress}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0"/>
                                         </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <TextBlock Text="Admin key" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <PasswordBox x:Name="ZemKeyBox" Width="200" VerticalAlignment="Center" Padding="6,5" IsEnabled="{Binding CanTypeZemKey}"
+                                                         Background="Transparent" BorderBrush="{DynamicResource BorderSoftBrush}" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                                         ToolTip="Only kills from apps with the admin key go into the new table. It is kept encrypted for your Windows account. Leave it empty to use the key saved for Review Marks."/>
+                                            <Button Content="{Binding ZemContributeLabel}" Click="ZemContribute_Click" Margin="8,0,0,0"/>
+                                            <TextBlock Text="{Binding ZemContributeText}" VerticalAlignment="Center" Margin="12,0,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#FFB454"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsZemContributeGood}" Value="True"><Setter Property="Foreground" Value="#4ADE80"/></DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
                                         <TextBlock Text="{Binding ZemHint}" Foreground="#FFB454" Margin="0,0,0,10"/>
-                                        <TextBlock FontWeight="SemiBold" Margin="0,0,0,4" Text="Now"/>
-                                        <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" HorizontalAlignment="Left">
-                                            <StackPanel Orientation="Horizontal" Margin="0,4">
-                                                <TextBlock Text="Zone" Width="300" Padding="32,0,0,0" FontWeight="SemiBold" Opacity="0.7"/>
-                                                <TextBlock Text="Kills" Width="90" FontWeight="SemiBold" Opacity="0.7"/>
-                                                <TextBlock Text="Mob Levels Killed" Width="220" FontWeight="SemiBold" Opacity="0.7"/>
-                                            </StackPanel>
-                                        </Border>
-                                        <ItemsControl ItemsSource="{Binding ZemZones}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" HorizontalAlignment="Left">
-                                                        <StackPanel Orientation="Horizontal" Margin="0,5">
-                                                            <CheckBox Width="32" IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanSkip}" VerticalAlignment="Center" ToolTip="Tick to leave this zone out"/>
-                                                            <TextBlock Width="268" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                                                                <Run Text="{Binding Zone, Mode=OneWay}"/>
-                                                                <Run Foreground="#FFB454">
-                                                                    <Run.Style>
-                                                                        <Style TargetType="Run">
-                                                                            <Setter Property="Text" Value=""/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <StackPanel Margin="0,0,42,0">
+                                                <TextBlock FontWeight="SemiBold" Margin="0,4,0,8" Text="Checklist"/>
+                                                <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" HorizontalAlignment="Left">
+                                                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                                                        <TextBlock Text="Zone" Width="330" Padding="32,0,0,0" FontWeight="SemiBold" Opacity="0.7"/>
+                                                        <TextBlock Text="Type" Width="100" FontWeight="SemiBold" Opacity="0.7"/>
+                                                        <TextBlock Text="Kills" Width="80" FontWeight="SemiBold" Opacity="0.7"/>
+                                                        <TextBlock Text="Mob Levels" Width="200" FontWeight="SemiBold" Opacity="0.7"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <ItemsControl ItemsSource="{Binding ZemGroups}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel>
+                                                                <ToggleButton IsChecked="{Binding IsOpen, Mode=TwoWay}" Cursor="Hand" HorizontalAlignment="Stretch">
+                                                                    <ToggleButton.Template>
+                                                                        <ControlTemplate TargetType="ToggleButton">
+                                                                            <Border Background="Transparent" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" Padding="0,8,0,5">
+                                                                                <StackPanel Orientation="Horizontal">
+                                                                                    <TextBlock x:Name="Arrow" Text="▸" Width="18"/>
+                                                                                    <TextBlock Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold"/>
+                                                                                    <TextBlock Text="{Binding Count, Mode=OneWay}" Margin="12,0,0,0" Opacity="0.7"/>
+                                                                                </StackPanel>
+                                                                            </Border>
+                                                                            <ControlTemplate.Triggers>
+                                                                                <Trigger Property="IsChecked" Value="True"><Setter TargetName="Arrow" Property="Text" Value="▾"/></Trigger>
+                                                                            </ControlTemplate.Triggers>
+                                                                        </ControlTemplate>
+                                                                    </ToggleButton.Template>
+                                                                </ToggleButton>
+                                                                <ItemsControl>
+                                                                    <ItemsControl.Style>
+                                                                        <Style TargetType="ItemsControl">
                                                                             <Style.Triggers>
-                                                                                <DataTrigger Binding="{Binding IsHot}" Value="True"><Setter Property="Text" Value="Hot"/></DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IsOpen}" Value="True"><Setter Property="ItemsSource" Value="{Binding Zones}"/></DataTrigger>
                                                                             </Style.Triggers>
                                                                         </Style>
-                                                                    </Run.Style>
-                                                                </Run>
-                                                            </TextBlock>
-                                                            <TextBlock Text="{Binding Kills, Mode=OneWay}" Width="90" VerticalAlignment="Center" ToolTip="{Binding Tip}">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock">
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding IsDone}" Value="True"><Setter Property="Foreground" Value="#4ADE80"/></DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
-                                                            <TextBlock Text="{Binding MobLevels, Mode=OneWay}" Width="220" VerticalAlignment="Center"/>
-                                                        </StackPanel>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        <TextBlock Style="{StaticResource HintText}" Text="{Binding ZemEmptyText}"/>
-                                        <TextBlock FontWeight="SemiBold" Margin="0,10,0,4" Text="After the next Game Update"/>
-                                        <TextBlock Opacity="0.7" Text="{Binding ZemAgainText}"/>
-                                        <TextBlock Style="{StaticResource HintText}" Margin="0,12,0,0" Text="/con each mob before you kill it. Any mob level counts, but some should be the same as in other zones. Hover over a count to see the mobs near your level."/>
+                                                                    </ItemsControl.Style>
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" HorizontalAlignment="Left">
+                                                                                <StackPanel Orientation="Horizontal" Margin="0,5">
+                                                                                    <CheckBox Width="32" IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanSkip}" VerticalAlignment="Center" ToolTip="Tick to leave this zone out"/>
+                                                                                    <TextBlock Width="298" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Zone, Mode=OneWay}">
+                                                                                        <Run Text="{Binding Zone, Mode=OneWay}"/>
+                                                                                        <Run Foreground="#FFB454">
+                                                                                            <Run.Style>
+                                                                                                <Style TargetType="Run">
+                                                                                                    <Setter Property="Text" Value=""/>
+                                                                                                    <Style.Triggers>
+                                                                                                        <DataTrigger Binding="{Binding IsHot}" Value="True"><Setter Property="Text" Value="Hot"/></DataTrigger>
+                                                                                                    </Style.Triggers>
+                                                                                                </Style>
+                                                                                            </Run.Style>
+                                                                                        </Run>
+                                                                                    </TextBlock>
+                                                                                    <TextBlock Text="{Binding Type, Mode=OneWay}" Width="100" VerticalAlignment="Center" Opacity="0.7"/>
+                                                                                    <TextBlock Text="{Binding Kills, Mode=OneWay}" Width="80" VerticalAlignment="Center" ToolTip="{Binding Tip, Mode=OneWay}">
+                                                                                        <TextBlock.Style>
+                                                                                            <Style TargetType="TextBlock">
+                                                                                                <Style.Triggers>
+                                                                                                    <DataTrigger Binding="{Binding IsDone}" Value="True"><Setter Property="Foreground" Value="#4ADE80"/></DataTrigger>
+                                                                                                </Style.Triggers>
+                                                                                            </Style>
+                                                                                        </TextBlock.Style>
+                                                                                    </TextBlock>
+                                                                                    <TextBlock Text="{Binding MobLevels, Mode=OneWay}" Width="200" TextWrapping="Wrap" VerticalAlignment="Center" ToolTip="{Binding Tip, Mode=OneWay}">
+                                                                                        <TextBlock.Style>
+                                                                                            <Style TargetType="TextBlock">
+                                                                                                <Style.Triggers>
+                                                                                                    <DataTrigger Binding="{Binding IsAim}" Value="True"><Setter Property="Opacity" Value="0.55"/></DataTrigger>
+                                                                                                </Style.Triggers>
+                                                                                            </Style>
+                                                                                        </TextBlock.Style>
+                                                                                    </TextBlock>
+                                                                                </StackPanel>
+                                                                            </Border>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0" Text="{Binding ZemEmptyText}"/>
+                                                <TextBlock Opacity="0.7" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Text="{Binding ZemAgainText}"/>
+                                                <TextBlock Style="{StaticResource HintText}" TextWrapping="Wrap" MaxWidth="700" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                           Text="/con each mob before you kill it, and be at the group's level. Any mob level counts, but 3 should be the same as in other zones of the group. Hover over a count to see the mobs."/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                    <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="New ZEMs"/>
+                                                    <ComboBox Width="190" Margin="14,0,0,0" ItemsSource="{Binding ZemExpansions}" SelectedItem="{Binding SelectedZemExpansion}"/>
+                                                </StackPanel>
+                                                <DataGrid ItemsSource="{Binding NewZems}" HorizontalAlignment="Left" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                                                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" MaxHeight="620">
+                                                    <DataGrid.Columns>
+                                                        <DataGridTextColumn Header="Zone" Binding="{Binding Zone, Mode=OneWay}" Width="300"/>
+                                                        <DataGridTemplateColumn Header="ZEM" Width="Auto" SortMemberPath="Zem">
+                                                            <DataGridTemplateColumn.CellTemplate>
+                                                                <DataTemplate>
+                                                                    <TextBlock Text="{Binding Zem, Mode=OneWay}" Margin="4,0" VerticalAlignment="Center">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Opacity" Value="0.45"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsKnown}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </DataTemplate>
+                                                            </DataGridTemplateColumn.CellTemplate>
+                                                        </DataGridTemplateColumn>
+                                                        <DataGridTemplateColumn Header="While Hot" Width="Auto" SortMemberPath="WhileHot">
+                                                            <DataGridTemplateColumn.CellTemplate>
+                                                                <DataTemplate>
+                                                                    <TextBlock Text="{Binding WhileHot, Mode=OneWay}" Margin="4,0" VerticalAlignment="Center">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Opacity" Value="0.45"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsHotKnown}" Value="True">
+                                                                                        <Setter Property="Opacity" Value="1"/>
+                                                                                        <Setter Property="Foreground" Value="#FFB454"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </DataTemplate>
+                                                            </DataGridTemplateColumn.CellTemplate>
+                                                        </DataGridTemplateColumn>
+                                                        <DataGridTextColumn Header="Kills" Binding="{Binding Kills, Mode=OneWay}" Width="Auto" ElementStyle="{StaticResource NumericCell}"/>
+                                                    </DataGrid.Columns>
+                                                </DataGrid>
+                                                <TextBlock Style="{StaticResource HintText}" HorizontalAlignment="Left" Margin="0,10,0,0" Text="Private for now: only apps with the admin key see and fill this table. 1.00 is the middle zone."/>
+                                            </StackPanel>
+                                        </StackPanel>
                                     </StackPanel>
                                 </ScrollViewer>
                             </TabItem>

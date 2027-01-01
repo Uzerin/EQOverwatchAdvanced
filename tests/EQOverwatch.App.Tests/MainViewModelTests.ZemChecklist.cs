@@ -1,3 +1,8 @@
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+using EQOverwatch.App.Services;
+using EQOverwatch.App.ViewModels;
 using EQOverwatch.Core.Experience;
 using EQOverwatch.Core.Settings;
 using Xunit;
@@ -6,93 +11,236 @@ namespace EQOverwatch.App.Tests;
 
 public partial class MainViewModelTests
 {
-    private static ZemCandidate Candidate(string zone, ZoneHeat heat, params int[] levels) => new(zone, heat, levels.ToDictionary(l => l, _ => 2), 8, 0);
+    private static readonly int[] UpTo85 = ZemChecklist.Levels(85).ToArray();
 
-    [Fact]
-    public void The_checklist_puts_hot_zones_first_then_the_linking_zone_and_favors_shared_mob_levels()
+    private static ZemCandidate Candidate(string zone, ZoneHeat heat, params int[] levels) => new(zone, heat, levels.ToDictionary(l => l, _ => 2), levels.Length * 2);
+
+    private static ZemKills Killed(params (string Zone, ZoneHeat Heat, int Level, int Mob, int Kills)[] kills)
     {
-        var cells = new[] { 77, 78, 79 }.SelectMany(m => new[] { "Test Link", "Test Known" }.Select(z => new ExpCell("bristle", "you", 79, m, z, ZoneHeat.Normal, 6, 0.2, true)))
-            .Append(new ExpCell("bristle", "you", 78, 78, "Test Link", ZoneHeat.Normal, 6, 0.2, true)).Append(new ExpCell("bristle", "you", 78, 78, "Test Third", ZoneHeat.Normal, 6, 0.2, true)).ToList();
-        List<ZemZoneSettings> plan = ZemChecklist.Plan(80, new[]
+        var all = new ZemKills();
+        foreach (var k in kills)
         {
-            Candidate("Test Known", ZoneHeat.Normal, 78, 80, 81), Candidate("Test Link", ZoneHeat.Normal, 76, 78, 80, 81), Candidate("Test Hot", ZoneHeat.Hot, 79, 80, 81, 82, 83),
-            Candidate("Test New", ZoneHeat.Normal, 80, 81), Candidate("Test Maybe", ZoneHeat.Unknown, 80, 81), Candidate("Test Thin", ZoneHeat.Normal, 80), Candidate("Test Far", ZoneHeat.Normal, 60, 61),
-        }, ExpByLevel.Fit(cells), new Dictionary<(string, ZoneHeat, int), int>());
+            all.Add(k.Zone, k.Heat, k.Level, k.Mob, k.Kills);
+        }
 
-        Assert.Equal(new[] { "Test Hot", "Test Link", "Test New" }, plan.Select(z => z.Zone));
-        Assert.Equal(new[] { true, true, false }, plan.Select(z => z.Again));
-        Assert.Equal(new[] { 80, 81 }, plan[2].MobLevels);
-        Assert.Equal(new[] { 80, 81 }, plan[1].MobLevels); // 76 and 78 are in no other zone here
-        Assert.Contains(80, plan[0].MobLevels);
-        Assert.Contains(81, plan[0].MobLevels);
+        return all;
     }
 
-    [Fact]
-    public void Every_zone_shares_a_mob_level_with_the_linking_one()
-    {
-        List<ZemZoneSettings> plan = ZemChecklist.Plan(80, new[]
-        {
-            Candidate("Test High", ZoneHeat.Hot, 79, 80, 81, 82, 83), Candidate("Test Low", ZoneHeat.Hot, 76, 77, 78), Candidate("Test Link", ZoneHeat.Normal, 76, 77, 78, 79, 80, 81, 82, 83),
-        }, ZoneModifiers.None, new Dictionary<(string, ZoneHeat, int), int> { [("test high", ZoneHeat.Hot, 82)] = 5 });
-        List<int> link = plan.Single(z => z.Zone == "Test Link").MobLevels;
-        Assert.Equal(new[] { "Test High", "Test Low", "Test Link" }, plan.Select(z => z.Zone));
-        Assert.Contains(82, link);
-        Assert.All(plan, z => Assert.NotEmpty(z.MobLevels.Intersect(link)));
-        Assert.All(plan, z => Assert.All(z.MobLevels, m => Assert.True(plan.Count(o => o.MobLevels.Contains(m)) > 1)));
-    }
-
-    [Fact]
-    public void A_zone_with_few_mobs_is_only_picked_while_hot_or_when_players_level_there()
-    {
-        ZemCandidate Few(string zone, ZoneHeat heat, int kills) => Candidate(zone, heat, 36, 37, 41) with { Kinds = 2, Kills = kills };
-        var candidates = new[] { Few("Test Bare", ZoneHeat.Normal, 99), Few("Test Hot", ZoneHeat.Hot, 0), Few("Test Busy", ZoneHeat.Normal, 100), Candidate("Test Full", ZoneHeat.Normal, 36, 37, 41) };
-        var none = new Dictionary<(string, ZoneHeat, int), int>();
-        Assert.Equal(new[] { "Test Hot", "Test Busy", "Test Full" }, ZemChecklist.Plan(40, candidates, ZoneModifiers.None, none).Select(z => z.Zone));
-
-        // A busy zone that shares fewer mob levels compares worse than a quieter one that shares them all.
-        var wide = new[] { 36, 37, 38, 39, 40, 41, 42, 43 };
-        var overlap = new[] { Candidate("Test Link", ZoneHeat.Normal, wide) with { Kills = 1300 }, Candidate("Test High", ZoneHeat.Normal, 39, 40, 41, 42, 43) with { Kills = 900 }, Candidate("Test Wide", ZoneHeat.Normal, wide) with { Kills = 500 } };
-        Assert.Equal(new[] { "Test Link", "Test Wide", "Test High" }, ZemChecklist.Plan(40, overlap, ZoneModifiers.None, none).Select(z => z.Zone));
-
-        // The busiest come first, but a zone that was begun keeps its place.
-        var many = Enumerable.Range(1, 6).Select(i => Candidate("Test " + i, ZoneHeat.Normal, 36, 37, 41) with { Kills = i * 100 }).ToArray();
-        Assert.Equal(new[] { "Test 6", "Test 5", "Test 4", "Test 3" }, ZemChecklist.Plan(40, many, ZoneModifiers.None, none).Select(z => z.Zone));
-        Assert.Equal(new[] { "Test 6", "Test 1", "Test 5", "Test 4" },
-            ZemChecklist.Plan(40, many, ZoneModifiers.None, none, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "test 1", "Test Bare" }).Select(z => z.Zone));
-    }
+    private static int LevelIn(List<ZemEntry> plan, string zone) => plan.Single(e => e.Zone == zone && e.LinkTo == 0).Level;
 
     [Theory]
-    [InlineData(120, new[] { 40, 50, 55, 60, 65, 70, 75, 80, 85 })] // Vaniki's own answer, 2026-12-30
-    [InlineData(60, new[] { 40, 50, 55, 60 })]
-    [InlineData(50, new[] { 40, 50 })]
-    [InlineData(40, new[] { 40 })]
-    [InlineData(35, new[] { 35 })]
-    public void Only_the_levels_the_priest_offers_are_listed(int cap, int[] levels) => Assert.Equal(levels, ZemChecklist.PriestLevels(cap));
-
-    [Fact]
-    public void A_zone_counts_all_its_kills_whatever_the_mob_level()
+    [InlineData(120, 23)]
+    [InlineData(50, 9)]
+    [InlineData(3, 1)]
+    public void Checklist_levels_are_every_five_without_45(int cap, int count)
     {
-        var kills = new Dictionary<(string, ZoneHeat, int), int>
-        {
-            [("test hot", ZoneHeat.Hot, 55)] = 1, [("test hot", ZoneHeat.Hot, 41)] = 3, [("test hot", ZoneHeat.Hot, 34)] = 6,
-            [("test hot", ZoneHeat.Normal, 40)] = 9, [("test other", ZoneHeat.Hot, 40)] = 9,
-        };
-        (int count, IReadOnlyList<int> levels) = ZemChecklist.InZone(kills, "Test Hot", hot: true);
-        Assert.Equal(10, count);
-        Assert.Equal(ZemChecklist.Kills, count);
-        Assert.Equal(new[] { 34, 41, 55 }, levels);
-        Assert.Equal(0, ZemChecklist.InZone(kills, "Test Cold", hot: false).Kills);
+        IReadOnlyList<int> levels = ZemChecklist.Levels(cap);
+        Assert.Equal(count, levels.Count);
+        Assert.DoesNotContain(45, levels);
+        Assert.Equal(cap, levels[^1]);
     }
 
     [Fact]
-    public void Only_kills_at_the_level_and_heat_count()
+    public void Zones_go_under_the_lowest_level_at_least_three_above_their_median_mob()
+    {
+        List<ZemEntry> plan = ZemChecklist.Plan(UpTo85, new[]
+        {
+            Candidate("Valdeholm", ZoneHeat.Hot, 74, 75, 76), Candidate("Test High", ZoneHeat.Normal, 78, 79, 80), Candidate("Test Top", ZoneHeat.Normal, 88, 89, 90),
+            new ZemCandidate("Blackburrow", ZoneHeat.Normal, new Dictionary<int, int> { [60] = 2 }, 2), Candidate("Test Nothing", ZoneHeat.Normal), Candidate("Takish-Hiz: Within the Compact", ZoneHeat.Normal),
+        }, ZemKills.Empty);
+        Assert.Equal(80, LevelIn(plan, "Valdeholm"));
+        Assert.Equal(80, plan.Single(e => e.Zone == "Valdeholm").HotLevel);
+        Assert.Equal(85, LevelIn(plan, "Test High"));
+        Assert.Equal(85, LevelIn(plan, "Test Top")); // none is high enough
+        Assert.Equal(15, LevelIn(plan, "Blackburrow")); // two mobs say too little: its rough range is 5 to 15
+        Assert.True(plan.Single(e => e.Zone == "Blackburrow" && e.LinkTo == 0).Estimate);
+        Assert.Equal(ZemChecklist.NoLevel, LevelIn(plan, "Test Nothing"));
+        Assert.Equal(ZemChecklist.AnyLevel, LevelIn(plan, "Takish-Hiz: Within the Compact"));
+    }
+
+    [Fact]
+    public void A_zone_stays_where_its_kills_were_made()
+    {
+        var zones = new[] { Candidate("Test One", ZoneHeat.Normal, 74, 75, 76), Candidate("Test Two", ZoneHeat.Normal, 74, 75, 76), Candidate("Test Three", ZoneHeat.Normal, 74, 75, 76), Candidate("Test Hot", ZoneHeat.Hot, 74, 75, 76) };
+        List<ZemEntry> plan = ZemChecklist.Plan(UpTo85, zones, Killed(("Test One", ZoneHeat.Normal, 65, 70, 10), ("Test Two", ZoneHeat.Normal, 75, 74, 2), ("Test Three", ZoneHeat.Normal, 60, 62, 3), ("Test Hot", ZoneHeat.Normal, 65, 70, 10)));
+        Assert.Equal(65, LevelIn(plan, "Test One")); // done
+        Assert.Equal(75, LevelIn(plan, "Test Two")); // begun one level lower
+        Assert.Equal(80, LevelIn(plan, "Test Three")); // a few kills far below don't move it
+        Assert.Equal(80, LevelIn(plan, "Test Hot")); // those were made while it wasn't hot
+    }
+
+    [Fact]
+    public void Two_levels_next_to_each_other_share_a_zone()
+    {
+        List<ZemEntry> plan = ZemChecklist.Plan(UpTo85, new[] { Candidate("Test Low", ZoneHeat.Normal, 70, 71, 72), Candidate("Test Wide", ZoneHeat.Normal, 70, 71, 72, 73, 74, 75, 76, 77, 78) }, ZemKills.Empty);
+        ZemEntry link = Assert.Single(plan, e => e.LinkTo > 0);
+        Assert.Equal(("Test Wide", 75, 80), (link.Zone, link.Level, link.LinkTo));
+
+        // Without such a zone, a dungeon that follows your level is done at both.
+        plan = ZemChecklist.Plan(UpTo85, new[] { Candidate("Test Low", ZoneHeat.Normal, 50, 51, 52), Candidate("Test High", ZoneHeat.Normal, 75, 76, 77), Candidate("Takish-Hiz: Within the Compact", ZoneHeat.Normal) }, ZemKills.Empty);
+        Assert.Equal(new[] { 55, 80 }, plan.Where(e => e.LinkTo > 0).Select(e => e.Level));
+    }
+
+    private static ExpCell Cell(string player, int level, int mob, string zone, double average, int kills = 10, ZoneHeat heat = ZoneHeat.Normal) => new("bristle", player, level, mob, zone, heat, kills, average, true);
+
+    [Fact]
+    public void The_new_table_compares_zones_only_on_the_same_character_level_and_mob_level()
+    {
+        var cells = new List<ExpCell>();
+        foreach (int mob in new[] { 72, 73, 74 })
+        {
+            cells.Add(Cell("a", 80, mob, "Test One", mob * 0.01));
+            cells.Add(Cell("a", 80, mob, "Test Two", mob * 0.01));
+            cells.Add(Cell("a", 80, mob, "Test Rich", mob * 0.01 * 1.25));
+            cells.Add(Cell("a", 80, mob, "Test Two", mob * 0.01 * 1.5, heat: ZoneHeat.Hot));
+            cells.Add(Cell("b", 80, mob, "Test Split", mob * 0.0004)); // most of this character's experience goes to ability points
+        }
+
+        cells.Add(Cell("a", 80, 72, "Test Thin", 0.72)); // one mob level in common
+        cells.Add(Cell("a", 80, 72, "Test Few", 0.72, kills: 9)); // not done yet
+        cells.Add(Cell("a", 78, 72, "Test Off", 0.72)); // not a level of the checklist
+        List<ZemResult> zems = ZemTable.Work(ZemTable.Usable(cells));
+        double? Of(string zone, ZoneHeat heat = ZoneHeat.Normal) => zems.Single(z => z.Zone == zone && z.Heat == heat).Value;
+        Assert.Equal(1.00, Of("Test One")!.Value, 2);
+        Assert.Equal(1.25, Of("Test Rich")!.Value, 2);
+        Assert.Equal(1.50, Of("Test Two", ZoneHeat.Hot)!.Value, 2);
+        Assert.Null(Of("Test Split"));
+        Assert.Null(Of("Test Thin"));
+        Assert.DoesNotContain(zems, z => z.Zone is "Test Few" or "Test Off");
+    }
+
+    [Fact]
+    public void Personas_count_apart_from_51_on_and_names_are_not_sent()
     {
         int day = new DateOnly(2026, 12, 20).DayNumber;
-        DayKillRow Row(int level, int d, int kills) => new("bristle", "Tester", new DayKill(level, 80, "Test Hot", 5, d), kills, kills * 0.3);
-        var kills = ZemChecklist.Count(new[] { Row(80, day, 2), Row(80, day - 30, 4), Row(81, day, 9), Row(80, day + 1, 7) }, "bristle", 80,
-            (_, _, d) => d >= day ? ZoneHeat.Hot : ZoneHeat.Normal, (_, _, d) => d == day + 1);
-        Assert.Equal(2, kills[("test hot", ZoneHeat.Hot, 80)]);
-        Assert.Equal(4, kills[("test hot", ZoneHeat.Normal, 80)]);
-        Assert.Equal(2, kills.Count);
+        DayKillRow Row(int level, int d) => new("bristle", "Tester", new DayKill(level, level - 4, "Test Zone", 6, d), 5, 1);
+        List<ExpCell> cells = ZemTable.Cells(new[] { Row(50, day), Row(50, day + 1), Row(60, day), Row(60, day + 1), Row(60, day + 2), Row(61, day) }, false,
+            (_, _, d) => d == day ? "Bard" : d == day + 1 ? "Cleric" : string.Empty, (_, _, _) => ZoneHeat.Normal, (_, _, _) => false);
+        Assert.Equal(10, Assert.Single(cells, c => c.Level == 50).Kills);
+        Assert.Equal(3, cells.Count(c => c.Level == 60)); // two personas, and a day it switched on
+        Assert.DoesNotContain(cells, c => c.Level == 61);
+
+        using var unzipped = new StreamReader(new System.IO.Compression.GZipStream(new MemoryStream(ZemTable.Pack(cells)), System.IO.Compression.CompressionMode.Decompress));
+        string json = unzipped.ReadToEnd();
+        Assert.DoesNotContain("Tester", json);
+        string rows = JsonDocument.Parse(json).RootElement.GetProperty("rows").GetRawText();
+        List<ExpCell> back = ZemTable.Parse($"{{\"installs\":[{rows}]}}");
+        Assert.Equal(cells.Select(c => (c.Zone, c.Level, c.MobLevel, c.Kills)), back.Select(c => (c.Zone, c.Level, c.MobLevel, c.Kills)));
+        Assert.Equal(4, back.Select(c => c.Player).Distinct().Count());
+    }
+
+    private sealed class FakeZem : IZemService
+    {
+        public string Right = "right";
+        public bool HasKey { get; set; }
+        public List<IReadOnlyList<ExpCell>> Sent { get; } = new();
+
+        public Task<bool> TakeKeyAsync(string key) => Task.FromResult(HasKey = HasKey || key == Right);
+
+        public Task<bool> UploadAsync(string id, IReadOnlyList<ExpCell> cells)
+        {
+            Assert.Equal(32, id.Length);
+            Sent.Add(cells);
+            return Task.FromResult(true);
+        }
+
+        public Task<IReadOnlyList<ExpCell>> DownloadAsync(string id) => Task.FromResult<IReadOnlyList<ExpCell>>(Array.Empty<ExpCell>());
+    }
+
+    private static Harness ZemHarness(Action<AppSettings>? more = null)
+    {
+        var h = new Harness((s, dir) =>
+        {
+            s.EqFolderPath = dir;
+            Directory.CreateDirectory(Path.Combine(dir, "Resources"));
+            File.WriteAllText(Path.Combine(dir, "Resources", "ZoneNames.txt"), "17^Blackburrow^0^0^1^1\n22^East Commonlands^0^0^1^1\n98^The Accursed Temple of Cazic-Thule^0^0^1^1\n113^Kael Drakkel^25^0^3^3\n151^The Bazaar^0^0^4^4\n");
+            more?.Invoke(s);
+        });
+        string store = Path.Combine(h.Dir, "experience.json");
+        int day = ExpByLevel.Day(DateTime.UtcNow) - 1;
+        var kills = new[] { 9, 10, 11 }.SelectMany(mob => new[] { ("Blackburrow", 1.0), ("East Commonlands", 1.2) }.Select(z =>
+            new DayKillEntry { Key = "frostreaver|Stackprime", Level = 15, MobLevel = mob, Zone = z.Item1, Group = 6, Day = day, Kills = 4, Percent = 4 * mob * 0.1 * z.Item2 })).ToList();
+        File.WriteAllText(store, JsonSerializer.Serialize(new MobExperienceFile { MercenariesCounted = true, ByZone = true, ByDay = true, Days = kills }));
+        h.Pipeline.MobExperience.SetStoragePath(store);
+        h.Dialogs.LogFiles = new[] { h.CreateLog("Stackprime") };
+        h.Vm.AddLogCommand.Execute(null);
+        return h;
+    }
+
+    private static async Task OpenZem(Harness h)
+    {
+        h.Vm.SelectedMainTab = MainViewModel.ProgressTab;
+        h.Vm.SelectedProgressTab = MainViewModel.LevelingProgressTab;
+        for (int i = 0; i < 3; i++)
+        {
+            h.Vm.Refresh();
+            await h.Vm.ZemTask;
+        }
+    }
+
+    [Fact]
+    public async Task The_checklist_tab_groups_every_zone_and_keeps_its_choices()
+    {
+        using var h = ZemHarness();
+        await OpenZem(h);
+        Assert.Equal("frostreaver", h.Vm.SelectedZemServer);
+        List<ZemZoneView> zones = h.Vm.ZemGroups.SelectMany(g => g.Zones).ToList();
+        Assert.Contains(zones, z => z.Zone == "Blackburrow" && z.IsDone && z.MobLevels == "9, 10, 11");
+        Assert.DoesNotContain(zones, z => z.Zone.Contains("Bazaar"));
+        Assert.StartsWith("2 of ", h.Vm.ZemProgress);
+        Assert.Equal("2 of 2", h.Vm.ZemGroups.Single(g => g.Title == "Level 15").Count);
+
+        h.Vm.ZemGroups.Single(g => g.Title == "Level 15").IsOpen = true;
+        h.Vm.SelectedZemShow = MainViewModel.ZemShowOpen;
+        Assert.DoesNotContain(h.Vm.ZemGroups.SelectMany(g => g.Zones), z => z.IsDone);
+        AppSettings saved = h.Saved();
+        Assert.Equal(new[] { "+frostreaver|15" }, saved.ZemGroups);
+        Assert.Equal(MainViewModel.ZemShowOpen, saved.ZemShow);
+        Assert.False(saved.ZemContribute);
+    }
+
+    [Fact]
+    public async Task Kills_only_reach_the_new_table_after_contribute_with_the_right_key()
+    {
+        using var h = ZemHarness();
+        var service = new FakeZem { HasKey = false };
+        h.Vm.SetZemService(service);
+        await OpenZem(h);
+        Assert.All(h.Vm.NewZems, z => Assert.False(z.IsKnown || z.Kills > 0));
+        Assert.Contains(h.Vm.NewZems, z => z.Zone == "Kael Drakkel");
+
+        await h.Vm.ContributeZemAsync(string.Empty);
+        Assert.Equal("Type the admin key first.", h.Vm.ZemContributeText);
+        await h.Vm.ContributeZemAsync("wrong");
+        Assert.Equal("The admin key was refused.", h.Vm.ZemContributeText);
+        Assert.False(h.Vm.IsZemContributing);
+        Assert.Empty(service.Sent);
+
+        await h.Vm.ContributeZemAsync("right");
+        Assert.True(h.Vm.IsZemContributeGood);
+        Assert.Equal(6, Assert.Single(service.Sent).Count);
+        await OpenZem(h);
+        NewZemView rich = h.Vm.NewZems.Single(z => z.Zone == "East Commonlands"), poor = h.Vm.NewZems.Single(z => z.Zone == "Blackburrow");
+        Assert.True(rich.IsKnown && poor.IsKnown);
+        Assert.Equal(12, rich.Kills);
+        Assert.True(string.CompareOrdinal(rich.Zem, poor.Zem) > 0);
+        Assert.True(h.Saved().ZemContribute);
+
+        await h.Vm.ContributeZemAsync(string.Empty); // Stop
+        await OpenZem(h);
+        Assert.False(h.Vm.IsZemContributing);
+        Assert.All(h.Vm.NewZems, z => Assert.Equal(0, z.Kills));
+        Assert.Single(service.Sent);
+    }
+
+    [Fact]
+    public async Task A_saved_admin_key_alone_sends_nothing()
+    {
+        using var h = ZemHarness();
+        var service = new FakeZem { HasKey = true };
+        h.Vm.SetZemService(service);
+        await OpenZem(h);
+        await h.Vm.ZemSyncTask;
+        Assert.Empty(service.Sent);
     }
 }

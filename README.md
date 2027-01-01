@@ -93,6 +93,12 @@ uploads when you close it, and does both every hour while you play. Server First
 
 ## Changelog
 
+### 1.34.5b
+- ZEM Checklist now lists every zone, grouped by level
+- Removed the level selector from the ZEM Checklist
+- Added a new ZEM table that only takes kills from apps with the admin key
+- Added Guild DKP: raid ticks from leader and officer raid dumps, balances, items won, attendance and a history every member can see
+
 ### 1.34.5
 - Reverted change to overlay update speed
 - Right-click a tell to mark it as read

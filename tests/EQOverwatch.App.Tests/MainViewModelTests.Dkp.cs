@@ -1,0 +1,265 @@
+using System.IO;
+using System.Text.Json;
+using EQOverwatch.App.ViewModels;
+using EQOverwatch.Core.Dkp;
+using EQOverwatch.Core.Settings;
+using Xunit;
+
+namespace EQOverwatch.App.Tests;
+
+public partial class MainViewModelTests
+{
+    private sealed class FakeDkp : IDkpClient
+    {
+        public List<(string Path, DkpCaller Caller, string Body)> Posts { get; } = new();
+        public Func<DkpCaller, object> State { get; set; } = _ => new { };
+        public object Log { get; set; } = new { rows = Array.Empty<object>(), more = false };
+        public Func<string, string, object> Answer { get; set; } = (_, _) => new { };
+
+        public Task<JsonElement> PostAsync(string path, DkpCaller caller, object body)
+        {
+            string json = JsonSerializer.Serialize(body);
+            Posts.Add((path, caller, json));
+            return Task.FromResult(JsonSerializer.SerializeToElement(Answer(path, json)));
+        }
+
+        public Task<JsonElement> GetAsync(string path, DkpCaller caller) => Task.FromResult(JsonSerializer.SerializeToElement(path.Contains("/log") ? Log : State(caller)));
+    }
+
+    private static readonly DateTime DkpNow = new(2026, 12, 30, 20, 0, 5);
+
+    private static DkpMember DkpOne(string name, string role, bool mine = false, string rank = "Member", bool alt = false, string main = "", double dkp = 0, string state = "here") =>
+        new(name, 60, "Bard", rank, alt, string.Empty, main, false, dkp, 50, 40, mine, state, mine, role);
+
+    private static DkpState DkpGuildState(string role, params DkpMember[] more) => new("g1", "Test Guild", "vaniki", false, 7, "active", Settings: new DkpSettings(true, 60,
+            new[] { new DkpValue(0, 0, 1), new DkpValue(1, new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), 2) }, new Dictionary<string, string> { ["Officer"] = "officer", ["Member"] = "member" }, "Leader"),
+        Members: new[] { DkpOne("Stackprime", role, mine: true, rank: "Leader", dkp: 10) }.Concat(more).ToList(), Ticks: Array.Empty<DkpTick>(), Items: Array.Empty<DkpItem>(), Code: role == "leader" ? "ABCD2345" : string.Empty);
+
+    private static (Harness H, FakeDkp Service) DkpHarness(string role, params DkpMember[] more)
+    {
+        var h = new Harness((s, dir) =>
+        {
+            s.EqFolderPath = dir;
+            s.DkpGuilds = new() { new DkpGuildSetting { Id = "g1", Key = new string('k', 40), Name = "Test Guild", Server = "vaniki", ActingAs = "Stackprime" } };
+            s.DkpGuild = "g1";
+        });
+        h.Now = DkpNow;
+        string log = Path.Combine(h.Dir, "eqlog_Stackprime_vaniki.txt");
+        File.WriteAllText(log, "[Wed Dec 30 19:00:00 2026] Welcome to EverQuest!\r\n");
+        h.Dialogs.LogFiles = new[] { log };
+        h.Vm.AddLogCommand.Execute(null);
+        var service = new FakeDkp { State = _ => DkpGuildState(role, more) };
+        h.Vm.SetDkpClient(service);
+        return (h, service);
+    }
+
+    private static string DkpDump(Harness h, string name, DateTime taken, DateTime? changed = null, params string[] lines)
+    {
+        string file = $"{name}-{taken:yyyyMMdd-HHmmss}.txt", path = Path.Combine(h.Dir, file);
+        File.WriteAllLines(path, lines);
+        File.SetLastWriteTime(path, changed ?? taken.AddMilliseconds(300));
+        File.AppendAllText(Path.Combine(h.Dir, "eqlog_Stackprime_vaniki.txt"), $"[{taken.ToString("ddd MMM dd HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture)}] Outputfile Complete: {file}\r\n");
+        return file;
+    }
+
+    [Fact]
+    public async Task A_raid_dump_becomes_a_tick_only_for_those_who_may_award_it()
+    {
+        foreach ((string role, int expected) in new[] { ("raid", 0), ("officer", 1), ("leader", 1), ("member", 0) })
+        {
+            (Harness h, FakeDkp service) = DkpHarness(role, DkpOne("Testraider", "member"));
+            using (h)
+            {
+                service.Answer = (_, _) => new { ok = true, players = 2, dkp = 2, left = 1 };
+                DkpViewModel d = h.Vm.Dkp;
+                await d.RefreshGuildCommand.ExecuteAsync(null);
+                d.OnFileWritten("Stackprime", DkpDump(h, "RaidRoster_vaniki", DkpNow, null, "1\tStackprime\t60\tWarrior\tRaid Leader", "1\tTestraider\t60\tBard\t", "1\tStranger\t60\tBard\t"));
+                await d.Work;
+                Assert.Equal(expected, d.PendingTicks.Count);
+                Assert.Empty(service.Posts);
+                if (expected == 0)
+                {
+                    continue;
+                }
+
+                Assert.Equal(2, d.PendingTicks[0].InGuild);
+                Assert.Equal(2, d.PendingTicks[0].Dkp); // the second expansion's value
+                await d.AwardCommand.ExecuteAsync(d.PendingTicks[0]);
+                Assert.Equal("g1/tick", Assert.Single(service.Posts).Path);
+                Assert.Equal("Stackprime", service.Posts[0].Caller.ActingAs);
+                Assert.Empty(d.PendingTicks);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Edited_dumps_are_not_used_and_dumps_two_minutes_apart_are_one_tick()
+    {
+        (Harness h, _) = DkpHarness("officer", DkpOne("Testraider", "member"));
+        using (h)
+        {
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            d.OnFileWritten("Stackprime", DkpDump(h, "RaidRoster_vaniki", DkpNow, DkpNow.AddMinutes(1), "1\tStackprime\t60\tWarrior\tRaid Leader"));
+            await d.Work;
+            Assert.Empty(d.PendingTicks);
+            Assert.True(d.IsProblem);
+            foreach ((int seconds, string[] names) in new[] { (300, new[] { "Stackprime" }), (360, new[] { "Stackprime", "Testraider" }), (400, new[] { "Stackprime" }) })
+            {
+                d.OnFileWritten("Stackprime", DkpDump(h, "RaidRoster_vaniki", DkpNow.AddSeconds(seconds), null, names.Select(n => $"1\t{n}\t60\tBard\t").ToArray()));
+                await d.Work;
+            }
+
+            Assert.Equal(2, Assert.Single(d.PendingTicks).InGuild);
+        }
+    }
+
+    [Fact]
+    public async Task A_guild_dump_is_sent_only_by_officers()
+    {
+        foreach ((string role, int sent) in new[] { ("officer", 1), ("raid", 0), ("member", 0) })
+        {
+            (Harness h, FakeDkp service) = DkpHarness(role);
+            using (h)
+            {
+                service.Answer = (_, _) => new { members = 1, added = 0, changed = 0, missing = 0, problem = "", leader = "" };
+                string row = "Stackprime\t60\tWarrior\tLeader\t\t12/30/26\tPlane of Knowledge\thi\t\toff\toff\t0\t\t";
+                h.Vm.Dkp.OnFileWritten("Stackprime", DkpDump(h, "Test Guild_vaniki", DkpNow, null, row));
+                await h.Vm.Dkp.Work;
+                Assert.Equal(sent, service.Posts.Count(p => p.Path == "g1/dump"));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Own_alts_show_whether_they_are_linked_and_the_note_to_copy()
+    {
+        (Harness h, _) = DkpHarness("leader", DkpOne("Ream", "member", mine: true, alt: true), DkpOne("Oodles", "member", mine: true, alt: true, main: "Stackprime"), DkpOne("Testgone", "member", state: "missing"));
+        using (h)
+        {
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.True(d.IsLeader);
+            Assert.Equal("✓ Alt of Stackprime", d.OwnRows.Single(r => r.Name == "Oodles").Status);
+            DkpOwnRow ream = d.OwnRows.Single(r => r.Name == "Ream");
+            d.CopyNoteCommand.Execute(ream);
+            Assert.Equal("Alt - Stackprime", h.Clipboard.Texts[^1]);
+            Assert.Equal("Ream", Assert.Single(d.UnlinkedAlts).Name);
+            Assert.Equal("Testgone", Assert.Single(d.Missing).Name);
+            Assert.DoesNotContain("ABCD", d.InviteCodeText);
+            Assert.Equal("Oodles", Assert.Single(d.Members, m => m.Name == "Stackprime").Alts);
+            d.Acting = "Ream";
+            Assert.False(d.IsLeader);
+            Assert.False(d.CanRaid);
+        }
+    }
+
+    [Fact]
+    public async Task Won_items_go_to_the_service_and_the_guild_and_tab_are_remembered()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("raid");
+        using (h)
+        {
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            (d.Winner, d.ItemName, d.ItemDkp) = ("Stackprime", "Test Blade", "abc");
+            await d.AddItemCommand.ExecuteAsync(null);
+            Assert.Empty(service.Posts);
+            d.ItemDkp = "5";
+            await d.AddItemCommand.ExecuteAsync(null);
+            Assert.Equal("{\"name\":\"Stackprime\",\"item\":\"Test Blade\",\"dkp\":5}", Assert.Single(service.Posts).Body);
+            Assert.Empty(d.ItemName);
+            h.Vm.SelectedRaidTab = MainViewModel.DkpRaidTab;
+            AppSettings saved = h.Saved();
+            Assert.Equal("g1", Assert.Single(saved.DkpGuilds!).Id);
+            Assert.Equal(MainViewModel.DkpRaidTab, saved.LastRaidTab);
+            using var again = new Harness((s, _) => { s.LastRaidTab = MainViewModel.DkpRaidTab; });
+            Assert.Equal(MainViewModel.DkpRaidTab, again.Vm.SelectedRaidTab);
+        }
+    }
+
+    [Fact]
+    public async Task Joining_needs_the_code_once_and_asks_for_the_ticked_characters()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("member");
+        using (h)
+        {
+            string ream = Path.Combine(h.Dir, "eqlog_Ream_vaniki.txt");
+            File.WriteAllText(ream, "[Wed Dec 30 19:00:00 2026] Welcome to EverQuest!\r\n");
+            h.Dialogs.LogFiles = new[] { ream };
+            h.Vm.AddLogCommand.Execute(null);
+            DkpViewModel d = h.Vm.Dkp;
+            service.Answer = (_, body) => body.Contains("look") ? new { id = "g2", name = "Other Guild", server = "vaniki", test = false, names = new[] { "Stackprime", "Ream" } } : new { id = "g2", status = "waiting" };
+            service.State = _ => new DkpState("g2", "Other Guild", "vaniki", false, 1, "waiting");
+            d.JoinCode = "abcd-2345";
+            await d.FindGuildCommand.ExecuteAsync(null);
+            Assert.Equal(new[] { "Ream", "Stackprime" }, d.JoinCharacters.Select(c => c.Name));
+            d.JoinCharacters[0].IsChosen = false;
+            await d.JoinCommand.ExecuteAsync(null);
+            Assert.Equal("{\"code\":\"abcd-2345\",\"names\":[\"Stackprime\"]}", service.Posts[^1].Body);
+            Assert.Equal(service.Posts[0].Caller.Key, service.Posts[^1].Caller.Key);
+            Assert.Equal("g2", d.SelectedGuild!.Guild.Id);
+            Assert.True(d.IsNotIn);
+            Assert.Contains("Waiting", d.Status);
+            Assert.Equal(2, h.Saved().DkpGuilds!.Count);
+        }
+    }
+
+    [Fact]
+    public async Task Every_member_sees_the_shared_history()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("member", DkpOne("Testraider", "member", dkp: -3));
+        using (h)
+        {
+            long t = new DateTimeOffset(DkpNow).ToUnixTimeSeconds();
+            service.Log = new
+            {
+                more = true,
+                rows = new object[]
+                {
+                    new { i = 9, t, n = "Testraider", d = -10.0, r = "counted twice", by = "Testleader", k = "adjust", at = 0, w = Array.Empty<string>(), u = false },
+                    new { i = 8, t, n = "", d = 0.0, r = "Settings changed: {x:1} DKP per tick from 1 to 2", by = "Testleader", k = "guild", at = 0, w = Array.Empty<string>(), u = false },
+                    new { i = 7, t, n = "", d = 2.0, r = "Raid tick", by = "Testofficer", k = "award", at = t - 60, w = new[] { "Stackprime", "Testraider" }, u = false },
+                },
+            };
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Empty(d.GuildLog);
+            d.InnerTab = DkpViewModel.HistoryTab;
+            await d.Work;
+            Assert.Equal(new[] { "Testraider", "", "2 characters" }, d.GuildLog.Select(r => r.Who));
+            Assert.Equal("Correction: counted twice", d.GuildLog[0].What);
+            Assert.Contains("Classic DKP per tick from 1 to 2", d.GuildLog[1].What);
+            Assert.Equal("Stackprime, Testraider", d.GuildLog[2].Names);
+            Assert.True(d.HasOlder);
+            await d.ShowOlderCommand.ExecuteAsync(null);
+            Assert.Equal(6, d.GuildLog.Count);
+            Assert.True(d.Members.Single(m => m.Name == "Testraider").IsBelowZero);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, "Raid tick")]
+    [InlineData(false, "Not counted")]
+    public async Task A_new_tick_says_whether_you_were_counted(bool counted, string title)
+    {
+        var notices = new List<string>();
+        long t = new DateTimeOffset(DkpNow).ToUnixTimeSeconds();
+        DkpTick Tick(long id) => new(id, t, 2, "Testofficer", 1, counted ? new[] { "Stackprime", "Testraider" } : new[] { "Testraider" }, false);
+        DkpState state = DkpGuildState("member", DkpOne("Testraider", "member"));
+        var service = new FakeDkp { State = _ => state with { Ticks = new[] { Tick(1) } } };
+        IReadOnlyList<DkpOwnCharacter> own = new[] { new DkpOwnCharacter("Stackprime", "vaniki", "none") };
+        var d = new DkpViewModel(new DkpHost
+        {
+            Now = () => DkpNow.AddMinutes(4), Characters = () => own, Active = () => own, Folder = () => string.Empty, Confirm = (_, _) => true, Copy = _ => { }, Speak = _ => { }, Save = () => { },
+            Notify = (a, _) => notices.Add(a), Raids = _ => new[] { new DkpRaid("Stackprime", DkpNow.AddHours(-1), new[] { "Testraider" }) },
+        }) { Client = service };
+        d.Restore(new AppSettings { DkpGuilds = new() { new DkpGuildSetting { Id = "g1", Key = new string('k', 40), Name = "Test Guild", Server = "vaniki" } } });
+        await d.RefreshGuildCommand.ExecuteAsync(null);
+        Assert.Empty(notices); // ticks from before the first look are not news
+        service.State = _ => state with { Rev = 8, Ticks = new[] { Tick(2), Tick(1) } };
+        await d.RefreshGuildCommand.ExecuteAsync(null);
+        await d.RefreshGuildCommand.ExecuteAsync(null);
+        Assert.StartsWith(title, Assert.Single(notices));
+    }
+}

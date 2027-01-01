@@ -3,33 +3,18 @@ namespace EQOverwatch.Core.Settings;
 // The ZEM Checklist (EQ Overwatch Advanced).
 public sealed partial class AppSettings
 {
-    /// <summary>The kill lists made so far: a list stays the same until the next game update.</summary>
-    public List<ZemListSettings>? ZemLists { get; set; }
-}
+    /// <summary>Zones left out by hand: "server|level|zone" (and "|hot" for one while it was the hot zone).</summary>
+    public List<string>? ZemSkipped { get; set; }
 
-/// <summary>A server and level's list of zones to kill in, made on the game update day <see cref="Since"/> stands for.</summary>
-public sealed class ZemListSettings
-{
-    public string Server { get; set; } = string.Empty;
-    public int Level { get; set; }
-    public int Since { get; set; }
+    /// <summary>Groups opened or closed by hand: "+server|80" or "-server|80".</summary>
+    public List<string>? ZemGroups { get; set; }
 
-    /// <summary><see cref="Experience.ZemChecklist.PicksVersion"/> when the zones were picked with everyone's mobs and kills at hand.</summary>
-    public int Picks { get; set; }
+    /// <summary>The Show filter of the checklist.</summary>
+    public string? ZemShow { get; set; }
 
-    public List<ZemZoneSettings> Zones { get; set; } = new();
-}
+    /// <summary>Your checklist kills go into the new ZEM table: on once the admin key was typed in on the tab, never by itself.</summary>
+    public bool ZemContribute { get; set; }
 
-public sealed class ZemZoneSettings
-{
-    public string Zone { get; set; } = string.Empty;
-    public bool Hot { get; set; }
-
-    /// <summary>Killed there again after the next game update.</summary>
-    public bool Again { get; set; }
-
-    /// <summary>Checked off by hand.</summary>
-    public bool Skipped { get; set; }
-
-    public List<int> MobLevels { get; set; } = new();
+    /// <summary>The random id this install's checklist kills are kept under.</summary>
+    public string? ZemId { get; set; }
 }

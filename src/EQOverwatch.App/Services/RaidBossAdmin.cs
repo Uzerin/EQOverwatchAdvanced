@@ -79,6 +79,51 @@ public sealed class RaidBossAdmin
         return answer?.Mobs ?? new List<AdminMark>();
     }
 
+    /// <summary>Whether the service takes a key that isn't saved yet. Throws when the service can't be reached.</summary>
+    public async Task<bool> IsKeyAsync(string key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_base, "v1/admin/marks"));
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key.Trim());
+        using HttpResponseMessage response = await _http.SendAsync(request);
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            return false;
+        }
+
+        await ThrowIfFailed(response);
+        return true;
+    }
+
+    /// <summary>Replaces this install's ZEM Checklist kills; false when the service doesn't have that table yet.</summary>
+    public async Task<bool> SendZemAsync(string id, byte[] file)
+    {
+        using var request = Authorized(HttpMethod.Put, $"v1/admin/zem/{Uri.EscapeDataString(id)}");
+        request.Content = new ByteArrayContent(file);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/gzip");
+        using HttpResponseMessage response = await _http.SendAsync(request);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        await ThrowIfFailed(response);
+        return true;
+    }
+
+    /// <summary>The ZEM Checklist kills of your other installs, or null when the service doesn't have that table yet.</summary>
+    public async Task<string?> ReadZemAsync(string id)
+    {
+        using var request = Authorized(HttpMethod.Get, $"v1/admin/zem?skip={Uri.EscapeDataString(id)}");
+        using HttpResponseMessage response = await _http.SendAsync(request);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await ThrowIfFailed(response);
+        return await response.Content.ReadAsStringAsync();
+    }
+
     /// <summary>Blocks (or unblocks) the mob in <paramref name="zone"/>, or every zone when it is empty.</summary>
     public Task SetBlockedAsync(string mob, string zone, string note, bool blocked, CancellationToken cancellation = default) =>
         SetAsync("v1/admin/blocked", mob, zone, note, blocked, cancellation);
