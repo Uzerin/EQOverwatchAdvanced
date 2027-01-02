@@ -78,7 +78,7 @@ public sealed record DkpLeaderChange(
     [property: JsonPropertyName("can")] bool CanConfirm,
     [property: JsonPropertyName("said")] string Said);
 
-/// <summary>A player waiting to be let in. <see cref="AnotherPc"/>: some of the characters belong to a player who is in already.</summary>
+/// <summary>A player waiting to be let in. <see cref="AnotherPc"/>: some of the characters (Has) belong to a player who is in already. CanPart: the leader may say it is another player.</summary>
 public sealed record DkpWaiting(
     [property: JsonPropertyName("i")] string Id,
     [property: JsonPropertyName("n")] IReadOnlyList<string> Names,
@@ -86,7 +86,20 @@ public sealed record DkpWaiting(
     [property: JsonPropertyName("more")] bool MoreCharacters,
     [property: JsonPropertyName("pc")] bool AnotherPc,
     [property: JsonPropertyName("lead")] bool IsLeader,
-    [property: JsonPropertyName("at")] long HappensAt);
+    [property: JsonPropertyName("at")] long HappensAt,
+    [property: JsonPropertyName("has")] IReadOnlyList<string>? Has = null,
+    [property: JsonPropertyName("apart")] bool CanPart = false);
+
+/// <summary>What one character gets when shared DKP is given to each: earned, its part in percent, its part of what was spent, and its new DKP.</summary>
+public sealed record DkpSplitLine(
+    [property: JsonPropertyName("n")] string Name,
+    [property: JsonPropertyName("e")] double Earned,
+    [property: JsonPropertyName("p")] double Percent,
+    [property: JsonPropertyName("s")] double Spent,
+    [property: JsonPropertyName("d")] double Dkp);
+
+/// <summary>A player's characters when shared DKP is given to each.</summary>
+public sealed record DkpSplit([property: JsonPropertyName("n")] string Main, [property: JsonPropertyName("rows")] IReadOnlyList<DkpSplitLine> Rows);
 
 /// <summary>A line of the history every member sees. Kind: award and delete (a whole tick: Names, and At is the raid dump's time), item, adjust, import, undo or guild.</summary>
 public sealed record DkpLogLine(
@@ -108,7 +121,11 @@ public sealed record DkpChange(
     [property: JsonPropertyName("n")] string Name,
     [property: JsonPropertyName("d")] double Change,
     [property: JsonPropertyName("r")] string Reason,
-    [property: JsonPropertyName("by")] string By);
+    [property: JsonPropertyName("by")] string By,
+    [property: JsonPropertyName("i")] long Id = 0,
+    [property: JsonPropertyName("k")] string Kind = "",
+    [property: JsonPropertyName("item")] string Item = "",
+    [property: JsonPropertyName("u")] bool Undone = false);
 
 /// <summary>What the service tells a member about the guild. Status: waiting, declined or active; Same: nothing changed since the last look.</summary>
 public sealed record DkpState(
@@ -126,7 +143,8 @@ public sealed record DkpState(
     [property: JsonPropertyName("items")] IReadOnlyList<DkpItem>? Items = null,
     [property: JsonPropertyName("change")] DkpLeaderChange? Change = null,
     [property: JsonPropertyName("code")] string Code = "",
-    [property: JsonPropertyName("waiting")] IReadOnlyList<DkpWaiting>? Waiting = null);
+    [property: JsonPropertyName("waiting")] IReadOnlyList<DkpWaiting>? Waiting = null,
+    [property: JsonPropertyName("asked")] IReadOnlyList<string>? Asked = null);
 
 /// <summary>A guild this PC joined: its id, the random key only this guild knows, and the character last acted as.</summary>
 public sealed class DkpGuildSetting
@@ -138,6 +156,9 @@ public sealed class DkpGuildSetting
     public bool IsTest { get; set; }
     public string? ActingAs { get; set; }
     public string? BidAs { get; set; }
+
+    /// <summary>Characters of this PC that are on the roster and shouldn't be offered again.</summary>
+    public List<string>? NotAdded { get; set; }
 }
 
 /// <summary>The service said no; the message is meant for the player.</summary>

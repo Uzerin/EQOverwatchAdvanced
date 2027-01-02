@@ -106,6 +106,23 @@ public static class DkpText
         return values;
     }
 
+    /// <summary>
+    /// The guild's tick values with the expansions Overwatch learned about since, each worth one more than the one before it; null when there are none.
+    /// On a server without a schedule a new expansion starts now.
+    /// </summary>
+    public static List<DkpValue>? WithNewExpansions(IReadOnlyList<DkpValue> values, string server, DateTime now)
+    {
+        int newest = values.Select(v => v.Expansion).DefaultIfEmpty(0).Max();
+        List<DkpValue> more = DefaultValues(server, DateOnly.FromDateTime(now)).Where(v => v.Expansion > newest).OrderBy(v => v.Expansion).ToList();
+        if (values.Count == 0 || more.Count == 0)
+        {
+            return null;
+        }
+
+        double worth = values.OrderBy(v => v.From).ThenBy(v => v.Expansion).LastOrDefault(v => v.Dkp is not null)?.Dkp ?? 0;
+        return values.Concat(more.Select(v => new DkpValue(v.Expansion, v.From > 0 ? v.From : new DateTimeOffset(now.Date).ToUnixTimeSeconds(), ++worth))).ToList();
+    }
+
     /// <summary>A guild dump's member as the service takes it.</summary>
     public static object ToSend(GuildDumpRow m) => new { n = m.Member.Name, l = m.Member.Level, c = m.Member.Class, r = m.Member.Rank, a = m.Member.IsAlt ? 1 : 0, o = m.Note, z = m.Online };
 

@@ -84,7 +84,10 @@ public sealed record DkpTickRow(DkpTick Tick, string When, double Dkp, int Playe
 
 public sealed record DkpItemRow(DkpItem Item, string When, string Name, string Winner, double Dkp, string By, string State);
 
-public sealed record DkpWaitingRow(DkpWaiting Waiting, string Names, string Note);
+public sealed record DkpWaitingRow(DkpWaiting Waiting, string Names, string Note, string SameLabel)
+{
+    public bool CanPart => Waiting.CanPart;
+}
 
 /// <summary>An alt without a main, or a member the last complete dump didn't list.</summary>
 public sealed record DkpFixRow(string Name, string Rank, string Note, string Why);
@@ -625,6 +628,7 @@ public sealed partial class DkpViewModel : ObservableObject
         _state = state;
         Show(state, guild);
         TellNewTicks(state, guild);
+        await AddNewExpansionsAsync(client, guild, state);
         if (InnerTab == HistoryTab && IsActive)
         {
             await ReadLogPageAsync(client, guild, false);
@@ -755,13 +759,16 @@ public sealed partial class DkpViewModel : ObservableObject
         ShowItems();
         Waiting = (state.Waiting ?? Array.Empty<DkpWaiting>()).Select(w => new DkpWaitingRow(w, string.Join(", ", w.Names),
             w.HappensAt > 0 ? $"An officer approved this. It happens {When(w.HappensAt)}, or when a second officer approves."
-            : w.AnotherPc ? "Already joined on another PC. Approving gives this PC the same access, so ask them first."
-            : w.MoreCharacters ? "More characters of a player who has joined." : string.Empty)).ToList();
+            : w.CanPart ? w.Has is { Count: > 0 } has ? $"{string.Join(", ", has)} {(has.Count == 1 ? "is" : "are")} in already on another PC. Who is asking?" : "More characters for a PC that shares a player with another one. Whose are they?"
+            : w.AnotherPc ? "Already joined on another PC. Approving lets this PC act as these characters too, so ask them first."
+            : w.MoreCharacters ? "More characters of a player who has joined." : string.Empty,
+            !w.CanPart ? "Approve" : mine.Count > 0 && w.Has?.Any(n => MyPlayers(n)) == true ? "My Other PC" : "Same Player")).ToList();
         InviteCode = state.Code;
         OwnRows = mine.Select(m => OwnRow(m, mine)).ToList();
         UnlinkedAlts = all.Where(m => m.IsAlt && m.Main.Length == 0 && m.State == "here").Select(m => new DkpFixRow(m.Name, m.Rank, m.Note, "Its note names no main, or more than one")).ToList();
         Missing = all.Where(m => m.State == "missing").Select(m => new DkpFixRow(m.Name, m.Rank, m.Note, "Not in the last guild dump")).ToList();
         ShowSettings(state);
+        ShowOffer(state, guild);
         ShowRole();
         ShowPending();
     }
@@ -877,28 +884,6 @@ public sealed partial class DkpViewModel : ObservableObject
     private static string RoleLabel(string role) => role switch { "officer" => "Officer", "raid" => "Raid Leader", _ => "Member" };
 
     private static string RoleKey(string label) => label switch { "Officer" => "officer", "Raid Leader" => "raid", _ => "member" };
-
-    private void ShowSettings(DkpState state)
-    {
-        DkpSettings s = state.Settings!;
-        ShareAlts = s.Share;
-        Interval = s.Interval.ToString(CultureInfo.CurrentCulture);
-        BidTime = TimeText(s.BidSeconds > 0 ? s.BidSeconds : 120);
-        string leader = state.Members!.FirstOrDefault(m => m.Role == "leader")?.Name ?? string.Empty;
-        LeaderRankText = $"{leader} is the guild leader. When an officer's guild dump shows another one, an officer names the new leader and another member confirms.";
-        Values.Clear();
-        foreach (DkpValue v in s.Values)
-        {
-            Values.Add(new DkpValueRow { Number = v.Expansion, Starts = v.From == 0 ? string.Empty : DateTimeOffset.FromUnixTimeSeconds(v.From).LocalDateTime.ToString("d", CultureInfo.CurrentCulture), Dkp = v.Dkp?.ToString("0.##", CultureInfo.CurrentCulture) ?? string.Empty, Minimum = v.Minimum?.ToString("0.##", CultureInfo.CurrentCulture) ?? string.Empty });
-        }
-
-        ILookup<string, DkpMember> byRank = state.Members!.Where(m => m.State == "here" && m.Role != "leader").ToLookup(m => m.Rank);
-        Ranks.Clear();
-        foreach ((string rank, string role) in s.Ranks.Where(r => byRank.Contains(r.Key)).OrderBy(r => RoleOrder(r.Value)).ThenBy(r => r.Key, StringComparer.Ordinal))
-        {
-            Ranks.Add(new DkpRankRow { Rank = rank, Members = byRank[rank].Count(), Role = RoleLabel(role) });
-        }
-    }
 
     partial void OnSelectedMemberChanged(DkpMemberRow? value)
     {
@@ -1302,17 +1287,22 @@ public sealed partial class DkpViewModel : ObservableObject
         }
 
         var own = _host.Characters().Where(c => c.Server.Equals(guild.Server, StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        List<string> names = members.Where(m => !m.Joined && m.State != "left" && own.Contains(m.Name)).Select(m => m.Name).ToList();
+        List<string> names = members.Where(m => !m.IsMine && m.State != "left" && own.Contains(m.Name)).Select(m => m.Name).Except(_state.Asked ?? Array.Empty<string>()).ToList();
         if (names.Count == 0)
         {
-            Tell("All your characters on the roster are in already.", false);
+            Tell(_state.Asked is { Count: > 0 } asked ? $"{string.Join(", ", asked)}: waiting for the guild leader." : "All your characters on the roster are in already.", false);
             return Task.CompletedTask;
         }
 
+        return Claim(names);
+    }
+
+    private Task Claim(List<string> names)
+    {
         return Act("claim", new { names }, null, a =>
         {
             int added = a.GetProperty("added").GetInt32(), waiting = a.GetProperty("waiting").GetInt32();
-            Tell($"{added} added{(waiting > 0 ? $", {waiting} waiting for the guild leader" : string.Empty)}.", false);
+            Tell(added + waiting == 0 ? $"{string.Join(", ", names)}: another player has joined with that already. Ask your guild leader." : $"{added} added{(waiting > 0 ? $", {waiting} waiting for the guild leader" : string.Empty)}.", added + waiting == 0);
         });
     }
 
@@ -1342,8 +1332,12 @@ public sealed partial class DkpViewModel : ObservableObject
 
     [RelayCommand]
     private Task Approve(DkpWaitingRow? row) => row is null ? Task.CompletedTask
-        : row.Waiting.AnotherPc && !_host.Confirm("Approve another PC?", $"{row.Names} already joined. Approving gives this second PC the same access. Did they tell you they are joining from another PC?") ? Task.CompletedTask
+        : row.Waiting is { AnotherPc: true, CanPart: false } && !_host.Confirm("Approve another PC?", $"{string.Join(", ", row.Waiting.Has ?? row.Waiting.Names)} already joined. Approving lets this second PC act as {row.Names} too. Did they tell you they are joining from another PC?") ? Task.CompletedTask
         : Act("approve", new { id = row.Waiting.Id }, null, a => Tell(a.TryGetProperty("wait", out JsonElement at) ? $"It happens {When(at.GetInt64())}, or when a second officer approves." : $"{row.Names} can use the guild's DKP now.", false));
+
+    /// <summary>The PC belongs to someone else: the characters it named move to that player.</summary>
+    [RelayCommand]
+    private Task ApproveApart(DkpWaitingRow? row) => row is null ? Task.CompletedTask : Act("approve", new { id = row.Waiting.Id, apart = true }, $"{row.Names} can use the guild's DKP now, as another player.");
 
     [RelayCommand]
     private Task Decline(DkpWaitingRow? row) => row is null ? Task.CompletedTask : Act("approve", new { id = row.Waiting.Id, no = true }, $"{row.Names} declined.");
@@ -1382,69 +1376,6 @@ public sealed partial class DkpViewModel : ObservableObject
 
     [RelayCommand]
     private Task NewInviteCode() => _host.Confirm("Make a new invite code?", "The old code stops working. Everyone who has joined stays in.") ? Act("newcode", new { }, "New invite code made.") : Task.CompletedTask;
-
-    [RelayCommand]
-    private Task SaveSettings()
-    {
-        if (!int.TryParse(Interval.Trim(), out int interval) || interval is < 0 or > 1440)
-        {
-            return Problem("The tick interval is a number of minutes (0 for no reminders).");
-        }
-
-        if (ReadTime(BidTime) is not { } bid)
-        {
-            return Problem("The bid time is between 30 seconds and 24 hours, like 2 min.");
-        }
-
-        var values = new List<DkpValue>();
-        foreach (DkpValueRow row in Values)
-        {
-            long from = 0;
-            if (row.Starts.Trim().Length > 0)
-            {
-                if (!DateTime.TryParse(row.Starts, CultureInfo.CurrentCulture, DateTimeStyles.None, out DateTime day))
-                {
-                    return Problem($"{row.Expansion}: that isn't a date.");
-                }
-
-                from = Math.Max(0, Unix(day.Date));
-            }
-
-            double? dkp = null;
-            if (row.Dkp.Trim().Length > 0)
-            {
-                if (!Number(row.Dkp, out double number) || number < 0)
-                {
-                    return Problem($"{row.Expansion}: the DKP isn't a number.");
-                }
-
-                dkp = number;
-            }
-
-            double? minimum = null;
-            if (row.Minimum.Trim().Length > 0)
-            {
-                if (!Number(row.Minimum, out double number) || number < 0)
-                {
-                    return Problem($"{row.Expansion}: the minimum bid isn't a number.");
-                }
-
-                minimum = number;
-            }
-
-            values.Add(new DkpValue(row.Number, from, dkp, minimum));
-        }
-
-        return Act("settings", new { share = ShareAlts, interval, bid, values, ranks = Ranks.ToDictionary(r => r.Rank, r => RoleKey(r.Role)) }, "Settings saved.");
-    }
-
-    /// <summary>Adds the next expansion to the tick values.</summary>
-    [RelayCommand]
-    private void AddExpansion()
-    {
-        int next = Values.Select(v => v.Number).DefaultIfEmpty(0).Max() + 1;
-        Values.Add(new DkpValueRow { Number = next, Starts = _host.Now().ToString("d", CultureInfo.CurrentCulture) });
-    }
 
     [RelayCommand]
     private Task Import()
@@ -1497,7 +1428,7 @@ public sealed partial class DkpViewModel : ObservableObject
         : Task.CompletedTask;
 
     [RelayCommand]
-    private Task LeaveGuild() => SelectedGuild is { } row && _host.Confirm("Leave this guild's DKP?", $"This PC and your characters leave {row.Label}. Your DKP stays with the guild.")
+    private Task LeaveGuild() => SelectedGuild is { } row && _host.Confirm("Leave this guild's DKP?", $"This PC leaves {row.Label}. Your DKP stays with the guild.")
         ? Work = Try(async client =>
         {
             try
@@ -1569,6 +1500,7 @@ public sealed partial class DkpViewModel : ObservableObject
             guild = before;
         }
 
+        guild.NotAdded = NullIfEmpty(JoinCharacters.Where(c => !c.IsChosen).Select(c => c.Name));
         await client.PostAsync("join", new DkpCaller(guild.Key, null), new { code = JoinCode, names = JoinCharacters.Where(c => c.IsChosen).Select(c => c.Name) });
         Added(guild);
         JoinCode = JoinGuild = string.Empty;
@@ -1625,6 +1557,8 @@ public sealed partial class DkpViewModel : ObservableObject
         if (value is null)
         {
             CreateCharacters = Array.Empty<string>();
+            CreateOthers.Clear();
+            HasCreateOthers = false;
             CreateAs = null;
             CreateRanks.Clear();
             return;
@@ -1634,6 +1568,7 @@ public sealed partial class DkpViewModel : ObservableObject
         List<GuildDumpRow> mine = value.Rows.Where(r => own.Contains(r.Member.Name)).OrderByDescending(r => LooksLikeLeader(r.Member.Rank)).ThenBy(r => r.Member.Name, StringComparer.Ordinal).ToList();
         CreateCharacters = mine.Select(r => r.Member.Name).ToList();
         CreateRanks.Clear(); // another guild: start from the guesses
+        CreateOthers.Clear();
         CreateAs = null;
         CreateAs = CreateCharacters.FirstOrDefault();
     }
@@ -1644,6 +1579,15 @@ public sealed partial class DkpViewModel : ObservableObject
         {
             return;
         }
+
+        HashSet<string> left = CreateOthers.Where(c => !c.IsChosen).Select(c => c.Name).ToHashSet();
+        CreateOthers.Clear();
+        foreach (string name in CreateCharacters.Where(c => c != value))
+        {
+            CreateOthers.Add(new DkpJoinChoice { Name = name, IsChosen = !left.Contains(name) });
+        }
+
+        HasCreateOthers = CreateOthers.Count > 0;
 
         // Any names will do; the usual ones only fill in the first choice.
         Dictionary<string, string> chosen = CreateRanks.ToDictionary(r => r.Rank, r => r.Role);
@@ -1679,13 +1623,13 @@ public sealed partial class DkpViewModel : ObservableObject
                 return;
             }
 
-            var guild = new DkpGuildSetting { Key = HttpDkpClient.NewKey(), Name = dump.Guild, Server = dump.Server, IsTest = CreateTest, ActingAs = me.Member.Name };
+            var guild = new DkpGuildSetting { Key = HttpDkpClient.NewKey(), Name = dump.Guild, Server = dump.Server, IsTest = CreateTest, ActingAs = me.Member.Name, NotAdded = NullIfEmpty(CreateOthers.Where(c => !c.IsChosen).Select(c => c.Name)) };
             JsonElement a = await client.PostAsync("create", Caller(guild), new
             {
                 name = dump.Guild,
                 server = dump.Server,
                 @as = me.Member.Name,
-                names = CreateCharacters,
+                names = CreateOthers.Where(c => c.IsChosen).Select(c => c.Name).Prepend(me.Member.Name),
                 members = dump.Rows.Select(DkpText.ToSend),
                 test = CreateTest,
                 ranks = CreateRanks.ToDictionary(r => r.Rank, r => RoleKey(r.Role)),

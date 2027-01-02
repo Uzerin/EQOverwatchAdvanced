@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using EQOverwatch.App.ViewModels;
 using EQOverwatch.Core.Dkp;
@@ -14,6 +14,7 @@ public partial class MainViewModelTests
         public List<(string Path, DkpCaller Caller, string Body)> Posts { get; } = new();
         public Func<DkpCaller, object> State { get; set; } = _ => new { };
         public object Log { get; set; } = new { rows = Array.Empty<object>(), more = false };
+        public object Changes { get; set; } = new { rows = Array.Empty<object>(), more = false };
         public Func<string, string, object> Answer { get; set; } = (_, _) => new { };
 
         public Task<JsonElement> PostAsync(string path, DkpCaller caller, object body)
@@ -23,7 +24,7 @@ public partial class MainViewModelTests
             return Task.FromResult(JsonSerializer.SerializeToElement(Answer(path, json)));
         }
 
-        public Task<JsonElement> GetAsync(string path, DkpCaller caller) => Task.FromResult(JsonSerializer.SerializeToElement(path.Contains("/log") ? Log : State(caller)));
+        public Task<JsonElement> GetAsync(string path, DkpCaller caller) => Task.FromResult(JsonSerializer.SerializeToElement(path.Contains("/log") ? Log : path.Contains("/changes") ? Changes : State(caller)));
     }
 
     private static readonly DateTime DkpNow = new(2026, 12, 30, 20, 0, 5);
@@ -73,6 +74,7 @@ public partial class MainViewModelTests
                 service.Answer = (_, _) => new { ok = true, players = 2, dkp = 2, left = 1 };
                 DkpViewModel d = h.Vm.Dkp;
                 await d.RefreshGuildCommand.ExecuteAsync(null);
+                service.Posts.Clear(); // the new expansions
                 d.OnFileWritten("Stackprime", DkpDump(h, "RaidRoster_vaniki", DkpNow, null, "1\tStackprime\t60\tWarrior\tRaid Leader", "1\tTestraider\t60\tBard\t", "1\tStranger\t60\tBard\t"));
                 await d.Work;
                 Assert.Equal(expected, d.PendingTicks.Count);
@@ -379,6 +381,166 @@ public partial class MainViewModelTests
             d.ReadDumpChoices();
             Assert.Equal("Stackprime", d.CreateAs);
             Assert.Equal(new[] { ("Officer", 2, "Officer"), ("Raid Leader", 1, "Raid Leader"), ("Guild Leader", 1, "Member") }, d.CreateRanks.Select(r => (r.Rank, r.Members, r.Role)));
+        }
+    }
+
+    private static void AddOwn(Harness h, params string[] names)
+    {
+        foreach (string name in names)
+        {
+            string log = Path.Combine(h.Dir, $"eqlog_{name}_vaniki.txt");
+            File.WriteAllText(log, "[Wed Dec 30 19:00:00 2026] Welcome to EverQuest!\r\n");
+            h.Dialogs.LogFiles = new[] { log };
+            h.Vm.AddLogCommand.Execute(null);
+        }
+    }
+
+    [Fact]
+    public async Task Typed_settings_stay_until_saved_and_only_the_changed_ones_are_sent()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("leader", DkpOne("Offone", "officer", rank: "Officer"), DkpOne("Testraider", "member"));
+        using (h)
+        {
+            DkpState state = DkpGuildState("leader", DkpOne("Offone", "officer", rank: "Officer"), DkpOne("Testraider", "member"));
+            List<DkpValue> values = DkpText.WithNewExpansions(state.Settings!.Values, "vaniki", DkpNow)!;
+            state = state with { Settings = state.Settings with { Values = values } };
+            service.State = _ => state;
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Empty(service.Posts); // every expansion is there
+            Assert.False(d.SettingsUnsaved);
+            d.ShareAlts = false;
+            d.Values[1].Minimum = "4";
+            d.Ranks.Single(r => r.Rank == "Member").Role = "Raid Leader";
+            Assert.True(d.SettingsUnsaved);
+            DkpValueRow row = d.Values[1];
+
+            // a dump, and another PC changed the reminder
+            state = state with { Rev = 8, Settings = state.Settings with { Interval = 45 } };
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Same(row, d.Values[1]);
+            Assert.Equal((false, "4", "45", "Raid Leader"), (d.ShareAlts, d.Values[1].Minimum, d.Interval, d.Ranks.Single(r => r.Rank == "Member").Role));
+            Assert.True(d.SettingsUnsaved);
+
+            service.Answer = (_, body) => body.Contains("look") ? new { split = new[] { new { n = "Main", rows = new[] { new { n = "Main", e = 300, p = 75, s = 60, d = 240 }, new { n = "Box", e = 100, p = 25, s = 20, d = 80 }, new { n = "Bot", e = 0, p = 0, s = 0, d = 0 } } } } } : new { };
+            IReadOnlyList<DkpSplitRow>? shown = null;
+            d.ConfirmSplit = rows => { shown = rows; return false; };
+            await d.SaveSettingsCommand.ExecuteAsync(null);
+            Assert.Equal(new[] { ("Main", 400.0, 320.0), ("Main", 300, 240), ("Box", 100, 80) }, shown!.Select(r => (r.Name, r.Earned, r.Dkp)));
+            Assert.Single(service.Posts); // only the look
+            Assert.True(d.SettingsUnsaved);
+
+            d.ConfirmSplit = _ => { state = state with { Rev = 9, Settings = state.Settings! with { Share = false } }; return true; };
+            await d.SaveSettingsCommand.ExecuteAsync(null);
+            string sent = service.Posts[^1].Body;
+            Assert.Contains("\"share\":false", sent);
+            Assert.Contains("\"ranks\":{\"Member\":\"raid\"}", sent);
+            Assert.Contains("\"m\":4", sent);
+            Assert.DoesNotContain("interval", sent);
+            Assert.DoesNotContain("\"bid\"", sent);
+            Assert.False(d.SettingsUnsaved);
+        }
+    }
+
+    [Fact]
+    public async Task The_guild_leaders_app_adds_new_expansions_once()
+    {
+        foreach ((string role, int sent) in new[] { ("leader", 1), ("officer", 0) })
+        {
+            (Harness h, FakeDkp service) = DkpHarness(role);
+            using (h)
+            {
+                await h.Vm.Dkp.RefreshGuildCommand.ExecuteAsync(null);
+                await h.Vm.Dkp.RefreshGuildCommand.ExecuteAsync(null);
+                Assert.Equal(sent, service.Posts.Count(p => p.Path == "g1/settings" && p.Body.Contains("\"values\"")));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_pc_naming_someones_character_can_be_another_player()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("leader", DkpOne("Songs", "member", mine: true));
+        using (h)
+        {
+            service.State = _ => DkpGuildState("leader", DkpOne("Songs", "member", mine: true)) with { Waiting = new[] { new DkpWaiting("w1", new[] { "Songs" }, 1, false, true, false, 0, new[] { "Songs" }, true), new DkpWaiting("w2", new[] { "Newone" }, 1, false, false, false, 0) } };
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Equal(new[] { (true, "My Other PC"), (false, "Approve") }, d.Waiting.Select(w => (w.CanPart, w.SameLabel)));
+            await d.ApproveApartCommand.ExecuteAsync(d.Waiting[0]);
+            Assert.Equal("{\"id\":\"w1\",\"apart\":true}", service.Posts[^1].Body);
+            await d.ApproveCommand.ExecuteAsync(d.Waiting[0]);
+            Assert.Equal("{\"id\":\"w1\"}", service.Posts[^1].Body);
+        }
+    }
+
+    [Fact]
+    public async Task A_character_new_in_the_guild_is_offered_until_answered()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("member", DkpOne("Ream", "") with { Joined = false }, DkpOne("Oodles", "") with { Joined = false }, DkpOne("Songs", "member") with { Joined = true });
+        using (h)
+        {
+            AddOwn(h, "Ream", "Songs");
+            service.Answer = (_, _) => new { added = 0, waiting = 1 };
+            DkpViewModel d = h.Vm.Dkp;
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Contains("Ream is in the guild", d.OfferText); // not Oodles (not yours) nor Songs (joined elsewhere)
+            await d.AcceptOfferCommand.ExecuteAsync(null);
+            Assert.Equal("{\"names\":[\"Ream\"]}", service.Posts[^1].Body);
+            d.DeclineOfferCommand.Execute(null);
+            await d.RefreshGuildCommand.ExecuteAsync(null);
+            Assert.Empty(d.OfferText);
+            Assert.Equal(new[] { "Ream" }, h.Saved().DkpGuilds![0].NotAdded);
+        }
+    }
+
+    [Fact]
+    public async Task Characters_of_another_pc_are_left_out_when_creating()
+    {
+        (Harness h, FakeDkp service) = DkpHarness("member");
+        using (h)
+        {
+            AddOwn(h, "Ream", "Songs");
+            DkpDump(h, "Test Guild_vaniki", DkpNow, null, DkpDumpLine("Stackprime", "Leader"), DkpDumpLine("Ream", "Member"), DkpDumpLine("Songs", "Officer"));
+            DkpViewModel d = h.Vm.Dkp;
+            d.ReadDumpChoices();
+            Assert.Equal(new[] { "Ream", "Songs" }, d.CreateOthers.Select(c => c.Name));
+            d.CreateOthers[1].IsChosen = false;
+            service.Answer = (_, _) => new { id = "g9", problem = "" };
+            await d.CreateCommand.ExecuteAsync(null);
+            Assert.Contains("\"names\":[\"Stackprime\",\"Ream\"]", service.Posts.Single(p => p.Path == "create").Body);
+        }
+    }
+
+    [Fact]
+    public async Task The_export_has_everything_and_can_be_imported_again()
+    {
+        foreach (bool leader in new[] { true, false })
+        {
+            (Harness h, FakeDkp service) = DkpHarness(leader ? "leader" : "member", DkpOne("Ream", "member", alt: true, main: "Stackprime"), DkpOne("Testraider", "member", dkp: 4.5), DkpOne("Testgone", "member", state: "left", dkp: 9));
+            using (h)
+            {
+                long t = new DateTimeOffset(DkpNow).ToUnixTimeSeconds();
+                service.Log = new { rows = new[] { new { i = 3, t, n = "", d = -2.0, r = "", by = "Offone", k = "delete", at = t - 50, w = new[] { "Stackprime" }, u = false }, new { i = 2, t, n = "", d = 2.0, r = "", by = "Offone", k = "award", at = t - 50, w = new[] { "Stackprime" }, u = false } }, more = false };
+                service.Changes = new { rows = new object[] { new { i = 1, t, n = "Testraider", d = -5.0, r = "Won Test Blade", by = "Offone", k = "item", item = "Test Blade", u = true } }, more = false };
+                DkpViewModel d = h.Vm.Dkp;
+                await d.RefreshGuildCommand.ExecuteAsync(null);
+                Assert.Equal("Test Guild_vaniki DKP 2026-12-30.xlsx", d.ExportName);
+                string path = Path.Combine(h.Dir, "out.xlsx");
+                await d.ExportAsync(path);
+                Assert.False(d.IsProblem, d.Status);
+                using FileStream file = File.OpenRead(path);
+                Assert.Equal(new[] { ("Stackprime", 10.0), ("Testraider", 4.5) }, DkpText.ParseBalances(Workbook.ReadFirstSheet(file)));
+                file.Position = 0;
+                using var zip = new System.IO.Compression.ZipArchive(file);
+                string Part(string name) => new StreamReader(zip.GetEntry(name)!.Open()).ReadToEnd();
+                Assert.Equal(leader, Part("xl/workbook.xml").Contains("\"Settings\""));
+                Assert.Contains(">Yes<", Part("xl/worksheets/sheet4.xml")); // the tick was deleted
+                Assert.Contains("Test Blade", Part("xl/worksheets/sheet5.xml"));
+                Assert.DoesNotContain("ABCD2345", string.Concat(zip.Entries.Select(e => Part(e.FullName))));
+                d.CopyBalancesCommand.Execute(null);
+                Assert.Equal("Name\tDKP\r\nStackprime\t10\r\nTestraider\t" + 4.5.ToString(System.Globalization.CultureInfo.CurrentCulture) + "\r\n", h.Clipboard.Texts[^1]);
+            }
         }
     }
 

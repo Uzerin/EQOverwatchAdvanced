@@ -12,20 +12,6 @@ public partial class MainWindow
     partial void OnEditionCreated()
     {
         _viewModel.ShowAutoClickRequested += OpenAutoClickWindow;
-        _viewModel.Dkp.BidWindowRequested += OpenBidWindow;
-        _viewModel.Dkp.BidWindowDone += () => _bidWindow?.Close();
-    }
-
-    private DkpBidWindow? _bidWindow;
-
-    private void OpenBidWindow()
-    {
-        if (_bidWindow is null)
-        {
-            _bidWindow = new DkpBidWindow(_viewModel.Dkp);
-            _bidWindow.Closed += (_, _) => _bidWindow = null;
-            _bidWindow.Show();
-        }
     }
 
     partial void OnEditionSourceInitialized()
@@ -41,7 +27,6 @@ public partial class MainWindow
     {
         _viewModel.AutoClickHotkeyChanged -= RegisterAutoClickHotkey;
         _hotkey?.Dispose();
-        _bidWindow?.Close();
     }
 
     private void OpenAutoClickWindow()

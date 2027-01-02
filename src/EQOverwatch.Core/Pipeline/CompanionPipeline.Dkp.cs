@@ -4,6 +4,4 @@ namespace EQOverwatch.Core.Pipeline;
 public sealed partial class CompanionPipeline
 {
     public Dkp.DkpChatSink DkpChat { get; } = new();
-
-    partial void AddEditionSinks(List<ITriggerLineSink> sinks) => sinks.Add(DkpChat);
 }

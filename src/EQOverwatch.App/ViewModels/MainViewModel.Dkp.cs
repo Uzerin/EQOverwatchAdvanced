@@ -4,7 +4,7 @@ using EQOverwatch.Core.Settings;
 
 namespace EQOverwatch.App.ViewModels;
 
-// Guild DKP (Raid tab). Only in this edition until it has been tested.
+// Guild DKP (Raid tab).
 public sealed partial class MainViewModel
 {
     public const int DkpRaidTab = RaidLinkRaidTab + 1;
@@ -38,16 +38,6 @@ public sealed partial class MainViewModel
 
     public void SetDkpClient(IDkpClient client) => Dkp.Client = client;
 
-    /// <summary>The DKP tab was the last one open: the shared code only knows the tabs before it.</summary>
-    private void RestoreDkp(AppSettings settings)
-    {
-        Dkp.Restore(settings);
-        if (settings.LastRaidTab == DkpRaidTab)
-        {
-            SelectedRaidTab = DkpRaidTab;
-        }
-    }
-
     private void RefreshDkp()
     {
         Dkp.SetVisible(SelectedMainTab == RaidTab && SelectedRaidTab == DkpRaidTab);
@@ -59,7 +49,7 @@ public sealed partial class MainViewModel
         Dkp.OnTimer();
     }
 
-    partial void OnEditionFilesWritten(IReadOnlyList<(string Character, string FileName)> written)
+    private void ReadDkpFiles(IReadOnlyList<(string Character, string FileName)> written)
     {
         foreach ((string character, string file) in written)
         {
